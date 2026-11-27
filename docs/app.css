@@ -425,11 +425,12 @@ a.hero-link:hover { color:var(--accent); }
 .hero-kpi.side-dire .k, .hero-kpi.side-dire .v { color:var(--bad); }
 .hero-sub { margin:18px 0 8px; font-size:15px; }
 .hero-matchups { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:16px; margin-top:18px; }
+.hero-matchups > div { min-width:0; }
 .hero-matchups table { table-layout:fixed; min-width:360px; }
 .hero-matchups th:nth-child(1) { width:44%; }
 .hero-matchups th:nth-child(2), .hero-matchups th:nth-child(3), .hero-matchups th:nth-child(4) { width:18.6%; }
 .hero-matchups .hero-sub { margin-top:0; }
-@media (max-width:900px) { .hero-matchups { grid-template-columns:1fr; } }
+@media (max-width:900px) { .hero-matchups { grid-template-columns:minmax(0, 1fr); } }
 
 /* Tab 4: Match Details */
 .m-layout { display:grid; grid-template-columns:270px minmax(0, 1fr); gap:18px; align-items:start; }
@@ -510,6 +511,7 @@ a.hero-link:hover { color:var(--accent); }
   margin-top:14px;
 }
 .m-team-kpis {
+  min-width:0;
   background:var(--bg-elevated);
   border:1px solid var(--line);
   border-radius:var(--radius);
@@ -594,6 +596,7 @@ a.hero-link:hover { color:var(--accent); }
 .roll-hint { color:var(--muted); font-weight:400; font-size:12px; margin-left:6px; }
 .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(255px, 1fr)); gap:10px; }
 .player {
+  min-width:0;
   background:var(--panel);
   border:1px solid var(--line);
   border-radius:var(--radius);
@@ -629,6 +632,7 @@ a.hero-link:hover { color:var(--accent); }
 
 .results { display:grid; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); gap:16px; }
 .card {
+  min-width:0;
   background:var(--panel);
   border:1px solid var(--line);
   border-radius:var(--radius);
@@ -889,7 +893,7 @@ button.ghost:hover { border-color:var(--line-strong); color:var(--text); }
 /* Responsive Breakpoints */
 @media (max-width:960px) {
   .stats-kpis { grid-template-columns:repeat(2, minmax(0, 1fr)); }
-  .m-layout { grid-template-columns:1fr; }
+  .m-layout { grid-template-columns:minmax(0, 1fr); }
   .m-side { position:static; max-height:none; }
   .match-list {
     flex-direction:row;
@@ -905,7 +909,7 @@ button.ghost:hover { border-color:var(--line-strong); color:var(--text); }
 }
 
 @media (max-width:760px) {
-  .m-kpi-compare { grid-template-columns:1fr; }
+  .m-kpi-compare { grid-template-columns:minmax(0, 1fr); }
 }
 
 @media (max-width:640px) {
@@ -933,8 +937,8 @@ button.ghost:hover { border-color:var(--line-strong); color:var(--text); }
 }
 
 @media (max-width:560px) {
-  .grid { grid-template-columns:1fr; }
-  .results { grid-template-columns:1fr; }
+  .grid { grid-template-columns:minmax(0, 1fr); }
+  .results { grid-template-columns:minmax(0, 1fr); }
 }
 
 @media (max-width:520px) {
