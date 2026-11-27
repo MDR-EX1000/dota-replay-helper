@@ -591,7 +591,7 @@ async function processJob(job) {
     duration,
     players,
     matchCount,
-    winner: data.radiant_win ? 'radiant' : 'dire',
+    winner: data.radiant_win === true ? 'radiant' : (data.radiant_win === false ? 'dire' : null),
     url: DOMAIN,
     page: DOMAIN ? DOMAIN.replace(/\/?$/, '/') + '?v=' + Date.now() : '',
   };
