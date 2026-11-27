@@ -206,6 +206,7 @@ code { background:var(--panel-2); border:1px solid var(--line); padding:1px 6px;
 }
 table { border-collapse:collapse; width:100%; font-size:12.5px; font-variant-numeric:tabular-nums; }
 th, td { padding:10px 12px; text-align:right; white-space:nowrap; border-bottom:1px solid var(--line); }
+#pane-stats th, #pane-stats td { padding:10px 9px; }
 th {
   color:var(--muted);
   font-weight:600;
@@ -911,6 +912,7 @@ button.ghost:hover { border-color:var(--line-strong); color:var(--text); }
   .site-header { flex-direction:column; align-items:stretch; gap:12px; padding:16px 0 4px; }
   .brand-lockup { width:100%; }
   .header-cta { width:100%; justify-content:center; }
+  .search-box { max-width:none; }
   .tabs { top:4px; margin:10px 0 16px; border-radius:var(--radius); }
   .tab { min-height:42px; padding:8px 12px; font-size:13px; }
   .m-score { font-size:24px; }
