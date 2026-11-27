@@ -172,6 +172,8 @@
       const filtered = players.filter(p => p.name.toLocaleLowerCase().includes(state.query.toLocaleLowerCase()));
       list.innerHTML = filtered.map(p => `<a class="rp-player ${p.id === state.id ? "active" : ""}" href="${playerHref(p.id)}" ${p.id === state.id ? 'aria-current="page"' : ""}>
         ${avatarHtml(p)}<span><b>${esc(p.name)}</b><small>${p.games} 场 · ${esc(p.role)}</small></span></a>`).join("") || '<p class="rp-empty">没有匹配的玩家</p>';
+      const activeEl = typeof list.querySelector === "function" ? list.querySelector(".rp-player.active") : null;
+      if (activeEl && typeof activeEl.scrollIntoView === "function") activeEl.scrollIntoView({ block: "nearest", inline: "center" });
     }
     root.querySelector("#profileSearch").addEventListener("input", e => { state.query = e.target.value; directory(); });
     function profileHeader(profile) {

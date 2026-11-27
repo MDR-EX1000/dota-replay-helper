@@ -181,35 +181,85 @@ def write_html(rows, matches, path):
 
     doc = f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dota 2 对黑数据统计</title>
 <style>
-  :root {{ color-scheme: dark; }}
-  body {{ margin: 0; padding: 32px; background: #14161b; color: #e6e8ec;
-         font-family: "Microsoft YaHei", "Segoe UI", sans-serif; }}
-  h1 {{ font-size: 22px; font-weight: 600; margin: 0 0 6px; }}
-  .sub {{ color: #8a90a0; font-size: 13px; margin-bottom: 20px; }}
-  table {{ border-collapse: collapse; width: 100%; font-size: 13px; }}
-  th, td {{ padding: 10px 12px; text-align: right; white-space: nowrap;
-           border-bottom: 1px solid #242832; }}
-  th {{ color: #8a90a0; font-weight: 500; position: sticky; top: 0;
-        background: #14161b; font-size: 12px; }}
-  td.name, th:nth-child(2) {{ text-align: left; font-weight: 600; }}
-  td.rank {{ color: #5b6070; }}
+  :root {{
+    color-scheme: dark;
+    --bg: #0d1016; --bg-elevated: #121721; --panel: #161b26;
+    --panel-2: #1c2230; --panel-hover: #202838; --line: #252d3d;
+    --line-strong: #344056; --text: #edf0f7; --text-2: #c5ccd9;
+    --muted: #8691a6; --accent: #6ce59b; --bad: #ff7a70;
+    --gold: #eab965; --purple: #c4a1ff;
+  }}
+  * {{ box-sizing: border-box; }}
+  body {{
+    margin: 0;
+    background:
+      radial-gradient(900px 420px at 8% -10%, rgba(108, 229, 155, .07), transparent 65%),
+      radial-gradient(760px 380px at 94% -12%, rgba(255, 122, 112, .05), transparent 65%),
+      var(--bg);
+    color: var(--text);
+    font-family: "Inter", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+  }}
+  .shell {{ max-width: 1440px; margin: 0 auto; padding: 28px clamp(12px, 2.6vw, 32px) 48px; }}
+  h1 {{ font-size: 22px; font-weight: 700; margin: 0 0 6px; letter-spacing: -.01em; }}
+  .sub {{ color: var(--muted); font-size: 13px; margin-bottom: 20px; line-height: 1.6; }}
+  .cards {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 20px; }}
+  .card {{
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 13px 16px; font-variant-numeric: tabular-nums;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .2);
+  }}
+  .card .k {{ color: var(--muted); font-size: 12px; }}
+  .card .v {{ font-size: 22px; font-weight: 700; margin-top: 5px; color: var(--text); }}
+  .table-wrap {{
+    overflow-x: auto; -webkit-overflow-scrolling: touch;
+    border: 1px solid var(--line); border-radius: 12px;
+    background: var(--panel); box-shadow: 0 8px 24px rgba(0, 0, 0, .28);
+  }}
+  table {{ border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }}
+  th, td {{
+    padding: 10px 12px; text-align: right; white-space: nowrap;
+    border-bottom: 1px solid var(--line); vertical-align: middle;
+  }}
+  thead th {{
+    color: var(--muted); font-weight: 600; position: sticky; top: 0; z-index: 2;
+    background: var(--bg-elevated); font-size: 12px;
+  }}
+  th:nth-child(1), td.rank {{
+    width: 44px; min-width: 44px; max-width: 44px; padding: 10px 6px;
+    text-align: center; position: sticky; left: 0; z-index: 2;
+  }}
+  th:nth-child(2), td.name {{
+    text-align: left; font-weight: 600; position: sticky; left: 44px; z-index: 2;
+    box-shadow: inset -1px 0 0 var(--line);
+  }}
+  thead th:nth-child(1), thead th:nth-child(2) {{ z-index: 3; background: var(--bg-elevated); }}
+  tbody td.rank {{ color: var(--muted); background: var(--panel); }}
+  tbody td.name {{ color: var(--text); background: var(--panel); }}
+  tbody tr:hover td {{ background: var(--panel-hover); }}
+  tbody tr:hover td.rank, tbody tr:hover td.name {{ background: var(--panel-hover); }}
+  tbody tr:last-child td {{ border-bottom: 0; }}
   td.role {{ font-weight: 700; }}
-  td.role.core {{ color: #7ee0a1; }}
-  td.role.support {{ color: #c8a5ff; }}
-  td.role.swing {{ color: #e8c37a; }}
-  td.rate {{ color: #8a90a0; font-size: 12px; }}
-  td.heroes {{ text-align: left; color: #a6acbb; max-width: 300px;
-               overflow: hidden; text-overflow: ellipsis; }}
-  tbody tr:hover {{ background: #1b1e26; }}
-  td.best {{ color: #7ee0a1; font-weight: 700; }}
-  .cards {{ display: flex; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }}
-  .card {{ background: #1b1e26; border: 1px solid #242832; border-radius: 10px;
-           padding: 12px 18px; min-width: 120px; }}
-  .card .k {{ color: #8a90a0; font-size: 12px; }}
-  .card .v {{ font-size: 20px; font-weight: 700; margin-top: 4px; }}
+  td.role.core {{ color: var(--accent); }}
+  td.role.support {{ color: var(--purple); }}
+  td.role.swing {{ color: var(--gold); }}
+  td.rate {{ color: var(--muted); font-size: 12px; }}
+  td.heroes {{
+    text-align: left; color: var(--text-2); max-width: 300px;
+    overflow: hidden; text-overflow: ellipsis;
+  }}
+  td.best {{ color: var(--accent); font-weight: 700; }}
+  @media (max-width: 640px) {{
+    .shell {{ padding: 16px 12px 36px; }}
+    h1 {{ font-size: 19px; }}
+    .cards {{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }}
+    .card {{ padding: 10px 12px; }}
+    .card .v {{ font-size: 19px; }}
+  }}
 </style></head><body>
+<div class="shell">
 <h1>Dota 2 对黑数据统计</h1>
 <div class="sub">共 {len(matches)} 场比赛 · 按胜率降序 · 定位依据：队内补刀排名 1–3 为核心，4–5 为酱油；核心率 40%~60% 为全能</div>
 <div class="cards">
@@ -218,6 +268,7 @@ def write_html(rows, matches, path):
   <div class="card"><div class="k">最高胜率</div><div class="v">{best_wr*100:.1f}%</div></div>
   <div class="card"><div class="k">最高平均 GPM</div><div class="v">{best_gpm}</div></div>
 </div>
+<div class="table-wrap">
 <table>
 <thead><tr>
 <th>#</th><th>玩家</th><th>场次</th><th>胜-负</th><th>胜率</th>
@@ -228,6 +279,8 @@ def write_html(rows, matches, path):
 <tbody>
 {''.join(body)}
 </tbody></table>
+</div>
+</div>
 </body></html>"""
     with open(path, "w", encoding="utf-8") as fp:
         fp.write(doc)
