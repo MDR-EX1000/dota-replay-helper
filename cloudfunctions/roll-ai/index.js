@@ -50,16 +50,46 @@ function clientIp(req) {
   return req.headers['x-real-ip'] || (req.socket && req.socket.remoteAddress) || 'unknown';
 }
 
-function rateLimited(ip) {
-  const now = Date.now();
-  const list = (hits.get(ip) || []).filter(t => now - t < RATE_WINDOW_MS);
+const MAX_TRACKED_IPS = 5000;
+
+function _resetHits() {
+  hits.clear();
+}
+
+function evictHits(now, maxEntries) {
+  for (const [key, ts] of hits) {
+    if (!ts.length || now - ts[ts.length - 1] >= RATE_WINDOW_MS) {
+      hits.delete(key);
+    }
+  }
+  if (hits.size <= maxEntries) return;
+  for (const [key, ts] of hits) {
+    if (hits.size <= maxEntries) break;
+    if (ts.length < RATE_LIMIT) {
+      hits.delete(key);
+    }
+  }
+  for (const key of hits.keys()) {
+    if (hits.size <= maxEntries) break;
+    hits.delete(key);
+  }
+}
+
+function rateLimited(ip, now = Date.now(), maxEntries = MAX_TRACKED_IPS) {
+  const prev = hits.get(ip);
+  const list = prev ? prev.filter(t => now - t < RATE_WINDOW_MS) : [];
   if (list.length >= RATE_LIMIT) {
+    hits.delete(ip);
     hits.set(ip, list);
+    if (hits.size > maxEntries) evictHits(now, maxEntries);
     return true;
   }
   list.push(now);
+  hits.delete(ip);
   hits.set(ip, list);
-  if (hits.size > 5000) hits.clear();
+  if (hits.size > maxEntries) {
+    evictHits(now, maxEntries);
+  }
   return false;
 }
 
@@ -81,20 +111,27 @@ function readBody(req) {
   });
 }
 
-function buildSystem(context) {
+function buildSystem(context = {}) {
+  const ctx = context || {};
   const part = v => (v === undefined || v === null || v === '' ? '-' : v);
-  const players = (context.players || []).map(p =>
-    `- ${p.name} | 综合分 ${part(p.rating)}（Elo ${part(p.elo)} / 表现分 ${part(p.perf)} / 相对表现分 ${part(p.rel)}）`
-    + ` | ${p.role} | KDA ${part(p.kda)} | GPM ${part(p.gpm)} | XPM ${part(p.xpm)} | MMR ${part(p.mmr)}`
-  ).join('\n');
+  const players = (ctx.players || []).map(p => {
+    const baseRole = p.roleDisplay || p.role;
+    const roleLabel = (p.flex && !String(baseRole || '').includes('全能'))
+      ? `${part(baseRole)}（全能）`
+      : part(baseRole);
+    const hasCoreRate = p.coreRate !== undefined && p.coreRate !== null && p.coreRate !== '' && p.coreRate !== '-';
+    return `- ${p.name} | 综合分 ${part(p.rating)}（Elo ${part(p.elo)} / 表现分 ${part(p.perf)} / 相对表现分 ${part(p.rel)}）`
+      + ` | ${roleLabel}${hasCoreRate ? ` | 核心率 ${p.coreRate}` : ''}`
+      + ` | KDA ${part(p.kda)} | GPM ${part(p.gpm)} | XPM ${part(p.xpm)} | MMR ${part(p.mmr)}`;
+  }).join('\n');
 
-  const lineups = (context.lineups || []).map((l, i) =>
+  const lineups = (ctx.lineups || []).map((l, i) =>
     `方案${i + 1}: A[${l.team_a.join('、')}] vs B[${l.team_b.join('、')}]` +
     ` | 预测胜率 ${(l.pa * 100).toFixed(1)}% | 平衡分 ${Number(l.score).toFixed(1)}`
   ).join('\n');
 
-  const adopted = context.adopted
-    ? `\n当前已采用方案：A[${context.adopted.team_a.join('、')}] vs B[${context.adopted.team_b.join('、')}]`
+  const adopted = ctx.adopted
+    ? `\n当前已采用方案：A[${ctx.adopted.team_a.join('、')}] vs B[${ctx.adopted.team_b.join('、')}]`
     : '';
 
   return [
@@ -123,10 +160,11 @@ function buildSystem(context) {
     '',
     '【分队规则】',
     '1. 每队正好 5 人，两队共 10 人，且必须正好覆盖给定的 10 人。',
-    '2. 两队核心数差尽量 ≤ 1。',
-    '3. 预测胜率尽量落在 45%–55%，平衡分越高越好。',
-    '4. 综合分前 2 名尽量不要在同一队。',
-    '5. 只能调整已选的 10 人，不要建议换人。',
+    '2. R2 每队结构（全能补位）：全能玩家默认当酱油；仅固定核心较少的一队按核心率从高到低用本队全能补核心（最多补到两队持平），补位后两队有效核心数差必须 ≤ 1。',
+    '3. R3/R4 强度平衡：两队综合均分差尽量 ≤ 10，预测胜率尽量落在 45%–55%，平衡分越高越好。',
+    '4. R5 不堆叠：综合分前 2 名尽量不要在同一队。',
+    '5. R6 后 2 名分开（优先满足）：综合分最低的 2 名尽量不要在同一队。',
+    '6. 只能调整已选的 10 人，不要建议换人。',
     '',
     '【工具】',
     '当用户要求给出、调整或重新生成阵容时，必须调用 display_match 展示，不要只在文字里列名单。',
@@ -268,15 +306,17 @@ async function handle(req, res) {
   }
 }
 
-const server = http.createServer((req, res) => {
-  handle(req, res).catch(() => {
-    try { send(res, 500, { error: '内部错误' }); } catch (_) {}
+if (require.main === module) {
+  const server = http.createServer((req, res) => {
+    handle(req, res).catch(() => {
+      try { send(res, 500, { error: '内部错误' }); } catch (_) {}
+    });
   });
-});
 
-const port = Number(process.env.PORT) || 9000;
-server.listen(port, () => {
-  console.log(`roll-ai listening on ${port}`);
-});
+  const port = Number(process.env.PORT) || 9000;
+  server.listen(port, () => {
+    console.log(`roll-ai listening on ${port}`);
+  });
+}
 
-module.exports = { handle };
+module.exports = { handle, buildSystem, rateLimited, _resetHits };
