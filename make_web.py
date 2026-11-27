@@ -90,18 +90,45 @@ TEMPLATE = r"""<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dota 2 对黑数据统计</title>
-<link rel="stylesheet" href="player_profiles.css?v=__PROFILE_VER__">
 <link rel="stylesheet" href="app.css?v=__APP_VER__">
+<link rel="stylesheet" href="player_profiles.css?v=__PROFILE_VER__">
 <script src="vendor/marked.umd.js"></script>
 <script src="vendor/purify.min.js"></script>
 </head>
 <body>
-<header>
-  <h1>Dota 2 对黑数据统计</h1>
-  <div class="sub">共 <b id="matchCount"></b> 场比赛 · 数据更新于 __TIME__</div>
+<div class="app-shell">
+<header class="site-header">
+  <div class="brand-lockup">
+    <svg class="brand-mark" viewBox="0 0 36 36" aria-hidden="true">
+      <defs>
+        <linearGradient id="radiantG" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#6ce59b"/>
+          <stop offset="100%" stop-color="#2fa86a"/>
+        </linearGradient>
+        <linearGradient id="direG" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#ff7a70"/>
+          <stop offset="100%" stop-color="#c9433a"/>
+        </linearGradient>
+      </defs>
+      <rect x="2" y="2" width="32" height="32" rx="9" fill="#121721" stroke="#344056" stroke-width="1.2"/>
+      <path d="M8 26 L8 10 L24 10 Z" fill="url(#radiantG)" opacity=".92"/>
+      <path d="M28 10 L28 26 L12 26 Z" fill="url(#direG)" opacity=".88"/>
+      <path d="M9 27 L27 9" stroke="#0d1016" stroke-width="2.2" stroke-linecap="round"/>
+      <circle cx="18" cy="18" r="2.2" fill="#edf0f7"/>
+    </svg>
+    <div class="brand-copy">
+      <h1>Dota 2 对黑数据统计</h1>
+      <div class="sub">
+        <span class="sub-pill">共 <b id="matchCount"></b> 场比赛</span>
+        <span class="sub-pill">选手 <b id="playerCount"></b> 人</span>
+        <span class="sub-pill">数据更新于 __TIME__</span>
+      </div>
+    </div>
+  </div>
+  <button type="button" class="header-cta" id="headerRollBtn" onclick="navigateTab('roll')">去 Roll 阵容 →</button>
 </header>
 
-<nav class="tabs">
+<nav class="tabs" aria-label="主导航">
   <button class="tab active" data-tab="stats">数据统计</button>
   <button class="tab" data-tab="profile">玩家资料</button>
   <button class="tab" data-tab="hero">英雄统计</button>
@@ -113,8 +140,20 @@ TEMPLATE = r"""<!DOCTYPE html>
 
 <section id="pane-stats" class="pane active">
   <h2>玩家数据汇总（默认按胜率降序，点击表头切换排序）</h2>
+  <div class="stats-kpis" id="statsKpis"></div>
+  <div class="stats-toolbar">
+    <div class="search-box">
+      <input id="statsSearch" type="search" placeholder="搜索玩家昵称或常用英雄…" autocomplete="off" aria-label="搜索玩家昵称或常用英雄">
+    </div>
+    <div class="role-pills" id="statsRoleFilters" role="group" aria-label="定位筛选">
+      <button type="button" class="role-pill active" data-role="all">全部</button>
+      <button type="button" class="role-pill" data-role="核心">核心</button>
+      <button type="button" class="role-pill" data-role="全能">全能</button>
+      <button type="button" class="role-pill" data-role="酱油">酱油</button>
+    </div>
+  </div>
   <div class="table-wrap">
-    <table>
+    <table class="stats-table">
       <thead id="statsHead"></thead>
       <tbody id="statsBody"></tbody>
     </table>
@@ -153,7 +192,7 @@ TEMPLATE = r"""<!DOCTYPE html>
 </section>
 
 <section id="pane-roll" class="pane">
-  <h2>1. 选择上场玩家 <span id="hint" style="color:#8a90a0;font-weight:400;font-size:12px"></span></h2>
+  <h2>1. 选择上场玩家 <span id="hint" class="roll-hint"></span></h2>
   <div class="grid" id="players" data-player-id=""></div>
 
   <h2 style="margin-top:26px">2. 结果</h2>
@@ -166,9 +205,11 @@ TEMPLATE = r"""<!DOCTYPE html>
 
   <div class="bar">
     <div class="count">已选 <b id="cnt">0</b> / 10</div>
-    <button class="ghost" id="clear">清空</button>
-    <button class="ghost" id="top10">选前 10</button>
-    <button class="primary" id="roll" disabled>Roll</button>
+    <div class="bar-actions">
+      <button class="ghost" id="clear">清空</button>
+      <button class="ghost" id="top10">选前 10</button>
+      <button class="primary" id="roll" disabled>Roll</button>
+    </div>
   </div>
 </section>
 
@@ -193,6 +234,11 @@ TEMPLATE = r"""<!DOCTYPE html>
 
     <label class="upload-drop" id="upDrop">
       <input id="upFile" type="file" accept=".dem">
+      <svg class="up-drop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="17 8 12 3 7 8"/>
+        <line x1="12" y1="3" x2="12" y2="15"/>
+      </svg>
       <span id="upFileName">点击选择，或把 .dem 文件拖到这里</span>
     </label>
 
@@ -209,59 +255,41 @@ TEMPLATE = r"""<!DOCTYPE html>
   </div>
 </section>
 
-<div id="aiOverlay" class="overlay" onclick="closeAI()"></div>
-<aside id="aiDrawer" class="drawer" aria-hidden="true">
-  <div class="drawer-head">
-    <div>
-      <div class="drawer-title">AI 匹配助手</div>
-      <div class="drawer-sub">只会调整当前 10 人 · 由 DeepSeek 驱动</div>
-    </div>
-    <button class="ghost" onclick="closeAI()">关闭</button>
-  </div>
-  <div class="chat" id="aiMessages"></div>
-  <div class="chips">
-    <button class="chip" data-prompt="把现在这三套里最平衡的那套再优化一下，给出更合理的分队。">更平衡</button>
-    <button class="chip" data-prompt="避免综合分前两名在同一队，重新给一套方案。">避免双强同队</button>
-    <button class="chip" data-prompt="解释一下当前三套方案的优缺点。">解释当前方案</button>
-    <button class="chip" data-prompt="重新给 3 套不同的阵容。">重新给 3 套</button>
-  </div>
-  <div class="chat-input">
-    <textarea id="aiInput" rows="2" placeholder="例如：让两边核心数更均衡，或者把某人换到另一队…"></textarea>
-    <button class="primary" id="aiSend">发送</button>
-  </div>
-</aside>
-
 <section id="pane-rules" class="pane">
   <div class="rules-box">
     <h3 style="margin-top:0">一、评分口径</h3>
     <p><code>综合分 = 0.4 × Elo + 0.25 × 表现分 + 0.1 × 对局相对表现分 + 0.25 × MMR分</code></p>
     <p><code>MMR分 = 1000 + (MMR − 3000) / 30</code>：3000 MMR 对应 1000 分，每 1000 MMR 差 33.3 分；未登记 MMR 按 2000 计算（966.7 分）。</p>
     <p><code>对局相对表现分</code>：每场按补刀分核心组（6 人）/ 酱油组（4 人），组内 KDA、GPM、XPM、伤害经济比分别除以组均值，按表现分同权重合成，单场 = 1000 + 500 ×(比值−1)，再按场次 n/(n+5) 收缩。</p>
-    <p style="color:#8a90a0">Elo 本身已经包含胜负信息，所以不再单独加胜率分，避免重复计算；胜率只在数据表中展示。</p>
+    <p class="rules-note">Elo 本身已经包含胜负信息，所以不再单独加胜率分，避免重复计算；胜率只在数据表中展示。</p>
     <p><b>Elo</b>：初始 1000，K=32。每场按队伍平均分计算期望胜率，再给 5 人同步加减。</p>
     <p><b>表现分</b>：绝对数值 + 位置基准（不做百分位排名），权重统一：</p>
-    <table>
-      <tr><th>指标</th><th>权重</th><th>基准（核心 / 酱油）</th></tr>
-      <tr><td>KDA</td><td>40%</td><td>3.7 / 2.4</td></tr>
-      <tr><td>GPM</td><td>15%</td><td>540 / 335</td></tr>
-      <tr><td>XPM</td><td>15%</td><td>720 / 490</td></tr>
-      <tr><td>伤害/经济</td><td>30%</td><td>1.59 / 1.40</td></tr>
-    </table>
+    <div class="table-wrap">
+      <table>
+        <tr><th>指标</th><th>权重</th><th>基准（核心 / 酱油）</th></tr>
+        <tr><td>KDA</td><td>40%</td><td>3.7 / 2.4</td></tr>
+        <tr><td>GPM</td><td>15%</td><td>540 / 335</td></tr>
+        <tr><td>XPM</td><td>15%</td><td>720 / 490</td></tr>
+        <tr><td>伤害/经济</td><td>30%</td><td>1.59 / 1.40</td></tr>
+      </table>
+    </div>
     <p><code>原始表现 = 1000 + 500 × Σ[权重 × (实际值/基准值 − 1)]</code><br>
        再按场次收缩：<code>1000 + (原始表现−1000) × n/(n+5)</code>。</p>
   </div>
 
   <div class="rules-box">
     <h3 style="margin-top:0">二、Roll 规则</h3>
-    <table>
-      <tr><th>规则</th><th>要求</th><th>说明</th></tr>
-      <tr><td>R1 名单结构</td><td>建议 6 核 + 4 辅</td><td>非硬门槛；全能可计入核心数；不满足记 WARN，仍可正常 roll</td></tr>
-      <tr><td>R2 每队结构</td><td>两队核心数差 ≤ 1</td><td>与无全能时相同。全能（核心率 40%~60%）当补位：默认算酱油；核心少的一边用全能补核心，核心率最高者优先，能补平就补平，补不齐允许保留 1 个差距，差 &gt;1 才淘汰</td></tr>
-      <tr><td>R3 均分差</td><td>两队综合均分差 ≤ 10</td><td>强度接近</td></tr>
-      <tr><td>R4 预测胜率</td><td>45% – 55%</td><td>按 Elo 公式计算</td></tr>
-      <tr><td>R5 不堆叠</td><td>综合分前 2 名不同队</td><td>避免双强同队</td></tr>
-      <tr><td>R6 后 2 名分开</td><td>综合分最低的 2 名不同队</td><td><b>不严格规则</b>：优先满足；满足的方案不足时用其他合格方案补齐，审计记 WARN，不会因此 roll 失败</td></tr>
-    </table>
+    <div class="table-wrap">
+      <table>
+        <tr><th>规则</th><th>要求</th><th>说明</th></tr>
+        <tr><td>R1 名单结构</td><td>建议 6 核 + 4 辅</td><td>非硬门槛；全能可计入核心数；不满足记 WARN，仍可正常 roll</td></tr>
+        <tr><td>R2 每队结构</td><td>两队核心数差 ≤ 1</td><td>与无全能时相同。全能（核心率 40%~60%）当补位：默认算酱油；核心少的一边用全能补核心，核心率最高者优先，能补平就补平，补不齐允许保留 1 个差距，差 &gt;1 才淘汰</td></tr>
+        <tr><td>R3 均分差</td><td>两队综合均分差 ≤ 10</td><td>强度接近</td></tr>
+        <tr><td>R4 预测胜率</td><td>45% – 55%</td><td>按 Elo 公式计算</td></tr>
+        <tr><td>R5 不堆叠</td><td>综合分前 2 名不同队</td><td>避免双强同队</td></tr>
+        <tr><td>R6 后 2 名分开</td><td>综合分最低的 2 名不同队</td><td><b>不严格规则</b>：优先满足；满足的方案不足时用其他合格方案补齐，审计记 WARN，不会因此 roll 失败</td></tr>
+      </table>
+    </div>
     <p>若没有方案同时满足 R1–R5，按固定顺序放宽并在结果中注明：<br>
        1. 放宽 R5 → 2. 把 R3 放宽到 15 → 3. 把 R4 放宽到 40%–60%。</p>
   </div>
@@ -293,6 +321,29 @@ TEMPLATE = r"""<!DOCTYPE html>
        承受英雄伤害 = 战斗日志中敌方英雄对你造成的伤害。两者都不含小兵和防御塔。</p>
   </div>
 </section>
+</div>
+
+<div id="aiOverlay" class="overlay" onclick="closeAI()"></div>
+<aside id="aiDrawer" class="drawer" aria-hidden="true">
+  <div class="drawer-head">
+    <div>
+      <div class="drawer-title">AI 匹配助手</div>
+      <div class="drawer-sub">只会调整当前 10 人 · 由 DeepSeek 驱动</div>
+    </div>
+    <button class="ghost" onclick="closeAI()">关闭</button>
+  </div>
+  <div class="chat" id="aiMessages"></div>
+  <div class="chips">
+    <button class="chip" data-prompt="把现在这三套里最平衡的那套再优化一下，给出更合理的分队。">更平衡</button>
+    <button class="chip" data-prompt="避免综合分前两名在同一队，重新给一套方案。">避免双强同队</button>
+    <button class="chip" data-prompt="解释一下当前三套方案的优缺点。">解释当前方案</button>
+    <button class="chip" data-prompt="重新给 3 套不同的阵容。">重新给 3 套</button>
+  </div>
+  <div class="chat-input">
+    <textarea id="aiInput" rows="2" placeholder="例如：让两边核心数更均衡，或者把某人换到另一队…"></textarea>
+    <button class="primary" id="aiSend">发送</button>
+  </div>
+</aside>
 
 <script src="data/matches.js?v=__DATA_VER__"></script>
 <script src="player_profiles.js?v=__PROFILE_VER__"></script>

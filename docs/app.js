@@ -14,7 +14,14 @@ document.querySelectorAll(".tab").forEach(btn => {
   btn.onclick = () => navigateTab(btn.dataset.tab);
 });
 function showTab(name) {
-  document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+  document.querySelectorAll(".tab").forEach(b => {
+    const active = b.dataset.tab === name;
+    b.classList.toggle("active", active);
+    if (active && typeof b.scrollIntoView === "function") {
+      try { b.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" }); }
+      catch (_) { b.scrollIntoView({ block: "nearest", inline: "center" }); }
+    }
+  });
   document.querySelectorAll(".pane").forEach(p => p.classList.toggle("active", p.id === "pane-" + name));
   if (name === "match" && !matchState.initialized) initMatchTab();
   if (name === "upload") warmUpUpload();
@@ -55,7 +62,13 @@ const STAT_COLUMNS = [
   { key: "rating", label: "综合", type: "num", fmt: p => p.rating.toFixed(1) },
   { key: "games", label: "场次", type: "num", fmt: p => p.games },
   { key: "wins", label: "胜-负", type: "num", fmt: p => `${p.wins}-${p.losses}`, get: p => p.wins },
-  { key: "winRate", label: "胜率", type: "num", fmt: p => (p.winRate == null ? "暂无数据" : nfmt(p.winRate, 1) + "%") },
+  { key: "winRate", label: "胜率", type: "num", fmt: p => {
+    if (p.winRate == null) return "暂无数据";
+    const text = nfmt(p.winRate, 1) + "%";
+    if (p.winRate >= 55) return `<span class="wr-high">${text}</span>`;
+    if (p.winRate <= 45) return `<span class="wr-low">${text}</span>`;
+    return text;
+  } },
   { key: "role", label: "定位", type: "str", fmt: p => p.roleDisplay || p.role,
     clsFn: p => (p.roleDisplay || p.role).startsWith("全能") ? "role-swing" : p.role === "核心" ? "role-core" : "role-sup" },
   { key: "coreRate", label: "核心率", type: "num", get: p => parseFloat(p.coreRate), fmt: p => p.coreRate },
@@ -75,6 +88,15 @@ const STAT_COLUMNS = [
     fmt: p => `<span title="${esc(p.heroes)}">${esc(p.heroes)}</span>` },
 ];
 const statsSort = { key: "winRate", dir: -1 };
+const statsFilter = { query: "", role: "all" };
+
+function fmtHeroWinRate(wr) {
+  if (wr == null) return "暂无数据";
+  const text = nfmt(wr, 1) + "%";
+  if (wr >= 55) return `<span class="wr-high">${text}</span>`;
+  if (wr <= 45) return `<span class="wr-low">${text}</span>`;
+  return text;
+}
 
 /* ---------- 英雄统计 ---------- */
 const HERO_COLUMNS = [
@@ -83,7 +105,7 @@ const HERO_COLUMNS = [
   { key: "games", label: "出场", type: "num", fmt: h => h.games },
   { key: "pick_rate", label: "出场率", type: "num", fmt: h => nfmt(h.pick_rate, 1) + "%" },
   { key: "wins", label: "胜-负", type: "num", fmt: h => `${h.wins}-${h.losses}` },
-  { key: "win_rate", label: "胜率", type: "num", fmt: h => h.win_rate == null ? "暂无数据" : nfmt(h.win_rate, 1) + "%" },
+  { key: "win_rate", label: "胜率", type: "num", fmt: h => fmtHeroWinRate(h.win_rate) },
   { key: "user_count", label: "使用人数", type: "num", fmt: h => h.user_count },
   { key: "top_user", label: "谁最爱玩", type: "str", left: true,
     get: h => h.users[0] ? h.users[0].name : "",
@@ -110,8 +132,10 @@ function sortHeroes(key) {
 function renderHeroes() {
   $("heroTotal").textContent = HERO_STATS.total;
   $("heroHead").innerHTML = "<tr>" + HERO_COLUMNS.map(c => {
-    const arrow = heroSort.key === c.key ? (heroSort.dir < 0 ? " ▼" : " ▲") : "";
-    return `<th class="${c.left ? "left" : ""}" onclick="sortHeroes('${c.key}')">${c.label}${arrow}</th>`;
+    const active = heroSort.key === c.key;
+    const arrow = active ? (heroSort.dir < 0 ? " ▼" : " ▲") : "";
+    const cls = [c.left ? "left" : "", active ? "sort-active" : ""].filter(Boolean).join(" ");
+    return `<th class="${cls}" onclick="sortHeroes('${c.key}')">${c.label}${arrow}</th>`;
   }).join("") + "</tr>";
   const min = heroMinGames();
   const col = HERO_COLUMNS.find(c => c.key === heroSort.key);
@@ -131,8 +155,8 @@ function renderHeroes() {
     ? rows.map(h => "<tr>" + HERO_COLUMNS.map(c => `<td class="${c.left ? "left" : "num"}">${c.fmt(h)}</td>`).join("") + "</tr>").join("")
     : `<tr><td colspan="${HERO_COLUMNS.length}" class="empty">没有出场不少于 ${min} 场的英雄，调低上方的最少出场场次试试</td></tr>`;
 }
-function heroSideCard(label, row) {
-  return `<div class="hero-kpi"><div class="k">${label}</div><div class="v">${row.win_rate == null ? "暂无" : nfmt(row.win_rate, 1) + "%"}</div>
+function heroSideCard(label, row, sideCls) {
+  return `<div class="hero-kpi ${sideCls || ""}"><div class="k">${label}</div><div class="v">${row.win_rate == null ? "暂无" : nfmt(row.win_rate, 1) + "%"}</div>
     <div class="hero-shown">${row.games} 场 · ${row.wins}-${row.losses}</div></div>`;
 }
 function heroMatchupTable(title, rows, emptyText) {
@@ -141,7 +165,7 @@ function heroMatchupTable(title, rows, emptyText) {
       <thead><tr><th class="left">对手英雄</th><th>交手</th><th>胜-负</th><th>胜率</th></tr></thead>
       <tbody>${rows.length ? rows.map(r => `<tr>
         <td class="left"><a class="hero-link hero-name" href="#hero=${encodeURIComponent(r.key)}">${gameImage(r.image, "hero")}${esc(r.name)}</a></td>
-        <td>${r.games}</td><td>${r.wins}-${r.losses}</td><td>${nfmt(r.win_rate, 1)}%</td></tr>`).join("")
+        <td>${r.games}</td><td>${r.wins}-${r.losses}</td><td>${fmtHeroWinRate(r.win_rate)}</td></tr>`).join("")
         : `<tr><td colspan="4" class="empty">${emptyText}</td></tr>`}</tbody>
     </table></div></div>`;
 }
@@ -153,14 +177,21 @@ function renderHeroDetail(key) {
   box.hidden = false;
   box.innerHTML = `
     <a class="hero-back" href="#tab=hero">&larr; 返回英雄列表</a>
-    <h2><span class="hero-name">${gameImage(h.image, "hero")}${esc(h.name)}</span></h2>
+    <div class="hero-detail-banner">
+      <h2><span class="hero-name">${gameImage(h.image, "hero")}${esc(h.name)}</span></h2>
+      <div class="sub">
+        <span class="sub-pill">总出场 <b>${h.games}</b> 场</span>
+        <span class="sub-pill">出场率 <b>${nfmt(h.pick_rate, 1)}%</b></span>
+        <span class="sub-pill">使用者 <b>${h.user_count}</b> 人</span>
+      </div>
+    </div>
     <div class="hero-kpis">
       <div class="hero-kpi"><div class="k">出场</div><div class="v">${h.games}</div></div>
       <div class="hero-kpi"><div class="k">出场率</div><div class="v">${nfmt(h.pick_rate, 1)}%</div></div>
       <div class="hero-kpi"><div class="k">胜-负</div><div class="v">${h.wins}-${h.losses}</div></div>
-      <div class="hero-kpi"><div class="k">胜率</div><div class="v">${h.win_rate == null ? "暂无数据" : nfmt(h.win_rate, 1) + "%"}</div></div>
-      ${heroSideCard('天辉胜率', h.sides.radiant)}
-      ${heroSideCard('夜魇胜率', h.sides.dire)}
+      <div class="hero-kpi"><div class="k">胜率</div><div class="v">${fmtHeroWinRate(h.win_rate)}</div></div>
+      ${heroSideCard('天辉胜率', h.sides.radiant, 'side-radiant')}
+      ${heroSideCard('夜魇胜率', h.sides.dire, 'side-dire')}
     </div>
     <div class="hero-matchups">
       ${heroMatchupTable('克制榜 <span class="hero-shown">至少交手 3 场，胜率 ≥60%</span>', h.counters, '暂无显著克制关系')}
@@ -197,16 +228,50 @@ function sortStats(key) {
   renderStats();
 }
 
+function renderStatsKpis() {
+  const host = $("statsKpis");
+  if (!host) return;
+  const withWr = PLAYERS.filter(p => p.winRate != null);
+  const bestWr = withWr.length ? [...withWr].sort((a, b) => (b.winRate - a.winRate) || (b.games - a.games))[0] : null;
+  const topRated = PLAYERS.length ? [...PLAYERS].sort((a, b) => b.rating - a.rating)[0] : null;
+  host.innerHTML = `
+    <div class="stats-kpi"><div class="k">录入场次</div><div class="v">${MATCH_COUNT}</div><div class="s">对黑有效对局</div></div>
+    <div class="stats-kpi"><div class="k">活跃选手</div><div class="v">${PLAYERS.length}</div><div class="s">已统计档案</div></div>
+    <div class="stats-kpi accent"><div class="k">最高胜率</div><div class="v">${bestWr ? nfmt(bestWr.winRate, 1) + "%" : "暂无"}</div><div class="s">${bestWr ? esc(bestWr.name) + " · " + bestWr.wins + "-" + bestWr.losses : "暂无胜负数据"}</div></div>
+    <div class="stats-kpi gold"><div class="k">榜首综合分</div><div class="v">${topRated ? topRated.rating.toFixed(1) : "暂无"}</div><div class="s">${topRated ? esc(topRated.name) + " · " + esc(topRated.roleDisplay || topRated.role) : "暂无评分"}</div></div>`;
+}
+
+function matchesStatsRole(p, role) {
+  if (role === "all") return true;
+  const disp = p.roleDisplay || p.role;
+  const isFlex = !!p.flex || disp.startsWith("全能");
+  if (role === "全能") return isFlex;
+  if (role === "核心") return !isFlex && p.role === "核心";
+  if (role === "酱油") return !isFlex && p.role === "酱油";
+  return disp === role;
+}
+
 function renderStats() {
-  $("matchCount").textContent = MATCH_COUNT;
+  if ($("matchCount")) $("matchCount").textContent = MATCH_COUNT;
+  if ($("playerCount")) $("playerCount").textContent = PLAYERS.length;
+  renderStatsKpis();
+
   $("statsHead").innerHTML = "<tr>" + STAT_COLUMNS.map(c => {
-    const arrow = statsSort.key === c.key ? (statsSort.dir < 0 ? " ▼" : " ▲") : "";
+    const active = statsSort.key === c.key;
+    const arrow = active ? (statsSort.dir < 0 ? " ▼" : " ▲") : "";
     const align = (c.cls === "name" || c.cls === "heroes") ? "left" : "";
-    return `<th class="${align}" onclick="sortStats('${c.key}')">${c.label}${arrow}</th>`;
+    const cls = [align, active ? "sort-active" : ""].filter(Boolean).join(" ");
+    return `<th class="${cls}" onclick="sortStats('${c.key}')">${c.label}${arrow}</th>`;
   }).join("") + "</tr>";
 
   const col = STAT_COLUMNS.find(c => c.key === statsSort.key) || STAT_COLUMNS[4];
-  const rows = [...PLAYERS].sort((a, b) => {
+  const q = statsFilter.query.trim().toLowerCase();
+  const filtered = PLAYERS.filter(p => {
+    if (!matchesStatsRole(p, statsFilter.role)) return false;
+    if (!q) return true;
+    return String(p.name || "").toLowerCase().includes(q) || String(p.heroes || "").toLowerCase().includes(q);
+  });
+  const rows = [...filtered].sort((a, b) => {
     let va = col.get ? col.get(a) : a[col.key];
     let vb = col.get ? col.get(b) : b[col.key];
     if (col.type === "num") {
@@ -220,14 +285,28 @@ function renderStats() {
     return String(va).localeCompare(String(vb), "zh") * statsSort.dir;
   });
 
-  $("statsBody").innerHTML = rows.map(p => "<tr>" + STAT_COLUMNS.map(c => {
+  $("statsBody").innerHTML = rows.length ? rows.map(p => "<tr>" + STAT_COLUMNS.map(c => {
     const cls = c.clsFn ? c.clsFn(p) : (c.cls || "");
     const sampleFields = {gpm:"gold_per_min", xpm:"xp_per_min", kda:"kda", dmgGold:"dmg_gold"};
     const sample = p.samples && p.samples[sampleFields[c.key]];
     const note = sample === undefined ? "" : `有效样本 ${sample}/${p.games} 场`;
     return `<td class="${cls}" title="${esc(note)}">${c.fmt(p)}</td>`;
-  }).join("") + "</tr>").join("");
+  }).join("") + "</tr>").join("") : `<tr><td colspan="${STAT_COLUMNS.length}" class="empty">没有符合筛选条件的玩家</td></tr>`;
 }
+
+if ($("statsSearch")) {
+  $("statsSearch").addEventListener("input", e => {
+    statsFilter.query = e.target.value || "";
+    renderStats();
+  });
+}
+document.querySelectorAll("#statsRoleFilters .role-pill").forEach(btn => {
+  btn.addEventListener("click", () => {
+    statsFilter.role = btn.dataset.role || "all";
+    document.querySelectorAll("#statsRoleFilters .role-pill").forEach(b => b.classList.toggle("active", b === btn));
+    renderStats();
+  });
+});
 
 /* ---------- 比赛明细 ---------- */
 const matchState = { initialized: false, id: null, sub: "overview", eventFilter: "all", hideConsumables: false, onlyFinished: false };
@@ -280,6 +359,11 @@ function renderMatchList() {
   document.querySelectorAll("#matchList .m-item").forEach(btn => {
     btn.onclick = () => selectMatch(btn.dataset.id, true);
   });
+  const activeItem = $("matchList").querySelector(".m-item.active");
+  if (activeItem && typeof activeItem.scrollIntoView === "function") {
+    try { activeItem.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" }); }
+    catch (_) { activeItem.scrollIntoView({ block: "nearest", inline: "center" }); }
+  }
 }
 
 function selectMatch(id, updateHash) {
@@ -297,26 +381,37 @@ function selectMatch(id, updateHash) {
 function renderMatchDetail(m) {
   if (!m) return;
   const wi = ReplayRoll.winnerInfo(m.winner);
-  const kpi = (side) => {
+  const kpi = (side, label) => {
     const t = m.teams[side];
-    return `<div class="kpis">
-      <div class="kpi"><div class="k">击杀</div><div class="v">${nfmt(t.kills)}</div></div>
-      <div class="kpi"><div class="k">死亡</div><div class="v">${nfmt(t.deaths)}</div></div>
-      <div class="kpi"><div class="k">助攻</div><div class="v">${nfmt(t.assists)}</div></div>
-      <div class="kpi"><div class="k">净资产</div><div class="v">${kfmt(t.net_worth)}</div></div>
-      <div class="kpi"><div class="k">英雄伤害</div><div class="v">${kfmt(t.hero_damage)}</div></div>
-      <div class="kpi"><div class="k">推塔伤害</div><div class="v">${kfmt(t.tower_damage)}</div></div>
+    return `<div class="m-team-kpis ${side}">
+      <div class="sb-head ${side === "radiant" ? "sb-radiant" : "sb-dire"}"><span>${label}</span><span>${nfmt(t.kills)} 杀</span></div>
+      <div class="kpis">
+        <div class="kpi"><div class="k">击杀</div><div class="v">${nfmt(t.kills)}</div></div>
+        <div class="kpi"><div class="k">死亡</div><div class="v">${nfmt(t.deaths)}</div></div>
+        <div class="kpi"><div class="k">助攻</div><div class="v">${nfmt(t.assists)}</div></div>
+        <div class="kpi"><div class="k">净资产</div><div class="v">${kfmt(t.net_worth)}</div></div>
+        <div class="kpi"><div class="k">英雄伤害</div><div class="v">${kfmt(t.hero_damage)}</div></div>
+        <div class="kpi"><div class="k">推塔伤害</div><div class="v">${kfmt(t.tower_damage)}</div></div>
+      </div>
     </div>`;
   };
   $("matchDetail").innerHTML = `
     <div class="m-head">
-      <div class="m-title">
-        <span class="m-score">${nfmt(m.score.radiant)} <span style="color:var(--muted);font-size:16px">-</span> ${nfmt(m.score.dire)}</span>
-        <b class="${wi.cls}">${wi.long}</b>
-        <span class="m-meta">${esc(m.date)} · ${fmtDuration(m.duration)} · ${esc(m.mode)} · #${esc(m.id)}</span>
+      <div class="m-h2h-top">
+        <div class="m-side-tag radiant">天辉 RADIANT</div>
+        <div class="m-score-block">
+          <div class="m-score"><span class="sb-radiant">${nfmt(m.score.radiant)}</span><span class="m-vs">:</span><span class="sb-dire">${nfmt(m.score.dire)}</span></div>
+          <div><span class="m-winner-pill ${wi.cls}">${wi.long}</span></div>
+        </div>
+        <div class="m-side-tag dire">夜魇 DIRE</div>
       </div>
-      <div style="margin-top:12px"><div class="sb-head sb-radiant">天辉</div>${kpi("radiant")}
-        <div class="sb-head sb-dire">夜魇</div>${kpi("dire")}</div>
+      <div class="m-meta-pills">
+        <span class="meta-pill">${esc(m.date)}</span>
+        <span class="meta-pill">时长 ${fmtDuration(m.duration)}</span>
+        ${m.mode ? `<span class="meta-pill">${esc(m.mode)}</span>` : ""}
+        <span class="meta-pill">#${esc(m.id)}</span>
+      </div>
+      <div class="m-kpi-compare">${kpi("radiant", "天辉")}${kpi("dire", "夜魇")}</div>
     </div>
     <div class="subtabs" id="mSubtabs">${MATCH_SUBS.map(([k, label]) =>
       `<button class="subtab ${k === matchState.sub ? "active" : ""}" data-sub="${k}">${label}</button>`).join("")}</div>
@@ -443,16 +538,16 @@ function drawLineChart(host, times, series, opts) {
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": opts.title || "折线图" });
   for (let i = 0; i <= 4; i++) {
     const v = min + (max - min) * i / 4;
-    svg.appendChild(svgEl("line", { x1: pad.l, x2: W - pad.r, y1: y(v), y2: y(v), stroke: "#2c2c2a", "stroke-width": 1 }));
-    const t = svgEl("text", { x: pad.l - 6, y: y(v) + 3, fill: "#898781", "font-size": 10, "text-anchor": "end" });
+    svg.appendChild(svgEl("line", { x1: pad.l, x2: W - pad.r, y1: y(v), y2: y(v), stroke: "#252d3d", "stroke-width": 1 }));
+    const t = svgEl("text", { x: pad.l - 6, y: y(v) + 3, fill: "#8691a6", "font-size": 10, "text-anchor": "end" });
     t.textContent = kfmt(v); svg.appendChild(t);
   }
   if (opts.zero) {
-    svg.appendChild(svgEl("line", { x1: pad.l, x2: W - pad.r, y1: y(0), y2: y(0), stroke: "#4a4a46", "stroke-width": 1 }));
+    svg.appendChild(svgEl("line", { x1: pad.l, x2: W - pad.r, y1: y(0), y2: y(0), stroke: "#344056", "stroke-width": 1 }));
   }
   const labels = [0, Math.floor((times.length - 1) / 2), times.length - 1];
   labels.forEach(i => {
-    const t = svgEl("text", { x: x(i), y: H - 6, fill: "#898781", "font-size": 10,
+    const t = svgEl("text", { x: x(i), y: H - 6, fill: "#8691a6", "font-size": 10,
       "text-anchor": i === 0 ? "start" : (i === times.length - 1 ? "end" : "middle") });
     t.textContent = fmtClock(times[i]); svg.appendChild(t);
   });
@@ -477,21 +572,28 @@ function drawLineChart(host, times, series, opts) {
   const tip = document.createElement("div");
   tip.className = "chart-tooltip";
   host.appendChild(tip);
-  const line = svgEl("line", { x1: 0, x2: 0, y1: pad.t, y2: pad.t + ph, stroke: "#5b6070", "stroke-width": 1, "stroke-dasharray": "3 3", opacity: 0 });
+  const line = svgEl("line", { x1: 0, x2: 0, y1: pad.t, y2: pad.t + ph, stroke: "#8691a6", "stroke-width": 1, "stroke-dasharray": "3 3", opacity: 0 });
   svg.appendChild(line);
-  svg.addEventListener("mousemove", ev => {
+  const showTipAt = (clientX) => {
     const rect = svg.getBoundingClientRect();
-    const px = (ev.clientX - rect.left) * (W / rect.width);
+    if (!rect.width) return;
+    const px = (clientX - rect.left) * (W / rect.width);
     let idx = Math.round((px - pad.l) / pw * (times.length - 1));
     idx = Math.max(0, Math.min(times.length - 1, idx));
     line.setAttribute("x1", x(idx)); line.setAttribute("x2", x(idx)); line.setAttribute("opacity", 1);
     tip.style.display = "block";
-    tip.style.left = Math.min(W - 160, x(idx) + 10) + "px";
+    tip.style.left = Math.max(8, Math.min(W - 172, x(idx) + 10)) + "px";
     tip.style.top = "6px";
     tip.innerHTML = `<b>${fmtClock(times[idx])}</b><br>` +
       series.map((s, si) => `<span style="color:${s.color || colors[si % colors.length]}">●</span> ${esc(s.name)}: ${kfmt(s.values[idx])}`).join("<br>");
-  });
-  svg.addEventListener("mouseleave", () => { line.setAttribute("opacity", 0); tip.style.display = "none"; });
+  };
+  const hideTip = () => { line.setAttribute("opacity", 0); tip.style.display = "none"; };
+  svg.addEventListener("mousemove", ev => showTipAt(ev.clientX));
+  svg.addEventListener("pointermove", ev => showTipAt(ev.clientX));
+  svg.addEventListener("touchstart", ev => { if (ev.touches && ev.touches[0]) showTipAt(ev.touches[0].clientX); }, { passive: true });
+  svg.addEventListener("touchmove", ev => { if (ev.touches && ev.touches[0]) showTipAt(ev.touches[0].clientX); }, { passive: true });
+  svg.addEventListener("mouseleave", hideTip);
+  svg.addEventListener("pointerleave", hideTip);
 }
 
 function renderEconomy(host, m) {
@@ -535,7 +637,7 @@ function renderCombat(host, m) {
   const table = (team) => {
     const ps = m.players.filter(p => p.team === team).sort((a, b) => b.hero_damage - a.hero_damage);
     return `<div class="sb-head ${team === "radiant" ? "sb-radiant" : "sb-dire"}">${teamZh(team)}</div>
-    <div class="table-wrap"><table class="m-table">
+    <div class="table-wrap"><table class="m-table combat-table">
       <thead><tr><th>英雄</th><th>造成伤害</th><th>承受伤害</th><th>推塔伤害</th><th>眩晕</th><th>治疗</th><th>插眼/反眼</th></tr></thead>
       <tbody>${ps.map(p => `<tr><td class="hero-cell">${gameImage(p.hero_image, "hero")}${esc(p.hero_zh)}<span><br>${playerLink(p)}</span></td>
         <td>${kfmt(p.hero_damage)}${damageBar(p, "dealt")}</td>
@@ -603,17 +705,22 @@ function renderPlayers() {
     <label class="player ${state.selected.has(p.id) ? "on" : ""}">
       <input type="checkbox" ${state.selected.has(p.id) ? "checked" : ""} data-player-id="${esc(p.id)}">
       <div class="p-main">
-        <div class="p-name">${playerAvatar(p)}${esc(p.name)}
+        <div class="p-name">${playerAvatar(p)}<span class="p-name-text">${esc(p.name)}</span>
           <span class="badge ${(p.roleDisplay || p.role).startsWith("全能") ? "swing" : p.role === "核心" ? "core" : "sup"}">${p.roleDisplay || p.role}</span>
           ${p.provisional ? '<span class="badge prov">暂定</span>' : ""}
         </div>
         <div class="p-meta">${p.games} 场 · 胜率 ${p.winRate == null ? "暂无数据" : nfmt(p.winRate, 1) + "%"} · KDA ${nfmt(p.kda, 2)} · GPM ${nfmt(p.gpm)}</div>
       </div>
-      <div class="p-rating">${Math.round(p.rating)}</div>
-      <a class="rp-roll-link player-link" href="#player=${encodeURIComponent(p.id)}&view=overview" aria-label="${esc('查看 ' + p.name + ' 的玩家资料')}">资料 ↗</a>
+      <div class="p-right">
+        <div class="p-rating">${Math.round(p.rating)}</div>
+        <a class="rp-roll-link player-link" href="#player=${encodeURIComponent(p.id)}&view=overview" aria-label="${esc('查看 ' + p.name + ' 的玩家资料')}">资料 ↗</a>
+      </div>
     </label>`).join("");
   document.querySelectorAll("#players input[data-player-id]").forEach(input => {
     input.onchange = () => toggle(input.dataset.playerId);
+  });
+  document.querySelectorAll("#players .rp-roll-link").forEach(link => {
+    link.addEventListener("click", e => e.stopPropagation());
   });
   updateBar();
 }
@@ -634,6 +741,8 @@ function updateBar() {
   const selectedPlayers = [...state.selected].map(x => PLAYERS.find(p => p.id === x)).filter(Boolean);
   const n = state.selected.size;
   $("cnt").textContent = n;
+  const countPill = $("cnt").closest(".count");
+  if (countPill) countPill.classList.toggle("ready", n === 10);
   $("roll").disabled = n !== 10;
   $("hint").textContent = selectedPlayers.length === n
     ? ReplayRoll.formatSelectionHint(selectedPlayers)
@@ -681,10 +790,24 @@ function roll() {
 function memberHtml(p) {
   return `<span class="member"><b>${esc(p.name)}</b><span>${Math.round(p.rating)}</span></span>`;
 }
+function winProbBarHtml(pa) {
+  const pctA = Math.max(0, Math.min(100, (Number(pa) || 0.5) * 100));
+  const pctB = 100 - pctA;
+  return `<div class="prob-tug">
+    <div class="prob-tug-labels">
+      <span class="prob-a">队伍 A ${pctA.toFixed(1)}%</span>
+      <span class="prob-b">队伍 B ${pctB.toFixed(1)}%</span>
+    </div>
+    <div class="prob-tug-track">
+      <div class="prob-tug-fill-a" style="width:${pctA.toFixed(2)}%"></div>
+      <div class="prob-tug-fill-b" style="width:${pctB.toFixed(2)}%"></div>
+    </div>
+  </div>`;
+}
 function auditRows(r, top2, lv, bot2, cores, flexCount) {
   const rows = ReplayRoll.computeAuditRows(r, top2, lv, bot2, cores, flexCount);
   return rows.map(([n, req, act, st]) =>
-    `<div class="audit-row"><span>${esc(n)} · ${esc(req)}</span><span>${esc(act)} <span class="${st === "PASS" ? "ok" : st === "WARN" ? "warn" : "no"}">${esc(st)}</span></span></div>`
+    `<div class="audit-row"><span>${esc(n)} · ${esc(req)}</span><span class="audit-act"><span>${esc(act)}</span><span class="${st === "PASS" ? "ok" : st === "WARN" ? "warn" : "no"}">${esc(st)}</span></span></div>`
   ).join("");
 }
 function card(r, idx, top2, lv, bot2, cores, flexCount) {
@@ -695,11 +818,12 @@ function card(r, idx, top2, lv, bot2, cores, flexCount) {
         <div class="prob">预测 ${(r.pa * 100).toFixed(1)}% / ${((1 - r.pa) * 100).toFixed(1)}% · 均分 ${r.ra.toFixed(1)} vs ${r.rb.toFixed(1)}</div>
       </div>
     </div>
-    <div class="team">
+    ${winProbBarHtml(r.pa)}
+    <div class="team team-a">
       <div class="team-label">队伍 A · 核心 ${r.ca} / 酱油 ${5 - r.ca}${r.fillA ? `（含 ${r.fillA} 全能补核）` : ""}</div>
       <div class="members">${[...r.a].sort((x, y) => y.rating - x.rating).map(memberHtml).join("")}</div>
     </div>
-    <div class="team">
+    <div class="team team-b">
       <div class="team-label">队伍 B · 核心 ${r.cb} / 酱油 ${5 - r.cb}${r.fillB ? `（含 ${r.fillB} 全能补核）` : ""}</div>
       <div class="members">${[...r.b].sort((x, y) => y.rating - x.rating).map(memberHtml).join("")}</div>
     </div>
@@ -999,11 +1123,12 @@ function matchCardHtml(r, id, reason, top2, lv, bot2) {
       <div class="mc-prob">预测 ${(r.pa * 100).toFixed(1)}% / ${((1 - r.pa) * 100).toFixed(1)}%<br>
         平衡分 ${r.score.toFixed(1)} · 均分 ${r.ra.toFixed(1)} vs ${r.rb.toFixed(1)}</div>
     </div>
-    <div class="mc-team">
+    ${winProbBarHtml(r.pa)}
+    <div class="mc-team team-a">
       <div class="team-label">队伍 A · 核心 ${r.ca} / 酱油 ${5 - r.ca}${r.fillA ? `（含 ${r.fillA} 全能补核）` : ""}</div>
       <div class="members">${[...r.a].sort((x, y) => y.rating - x.rating).map(memberHtml).join("")}</div>
     </div>
-    <div class="mc-team">
+    <div class="mc-team team-b">
       <div class="team-label">队伍 B · 核心 ${r.cb} / 酱油 ${5 - r.cb}${r.fillB ? `（含 ${r.fillB} 全能补核）` : ""}</div>
       <div class="members">${[...r.b].sort((x, y) => y.rating - x.rating).map(memberHtml).join("")}</div>
     </div>
