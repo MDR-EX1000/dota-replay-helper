@@ -6,7 +6,7 @@
 .rp-layout { display:grid; grid-template-columns:240px minmax(0,1fr); gap:20px; align-items:start; }
 
 /* Sidebar Directory */
-.rp-directory { position:sticky; top:64px; padding:14px; border:1px solid var(--line, #252d3d); border-radius:14px; background:var(--panel, #161b26); box-shadow:0 8px 24px rgba(0,0,0,.24); }
+.rp-directory { min-width:0; max-width:100%; box-sizing:border-box; position:sticky; top:64px; padding:14px; border:1px solid var(--line, #252d3d); border-radius:14px; background:var(--panel, #161b26); box-shadow:0 8px 24px rgba(0,0,0,.24); }
 .rp-directory>label { display:flex; justify-content:space-between; align-items:center; color:var(--text, #edf0f7); font-size:13px; font-weight:650; }
 .rp-directory>label span { color:var(--muted, #8691a6); font-weight:400; font-size:12px; font-variant-numeric:tabular-nums; }
 .rp-directory input { margin:10px 0 12px; width:100%; min-width:0; box-sizing:border-box; padding:9px 11px; border-radius:8px; border:1px solid var(--line, #252d3d); background:var(--bg, #0d1016); color:var(--text, #edf0f7); font:inherit; font-size:13px; transition:border-color .15s,box-shadow .15s; }
@@ -58,7 +58,7 @@
 /* Overview & Cards */
 .rp-overview { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(240px,1fr); gap:14px; }
 .rp-overview>div { min-width:0; }
-.rp-card { background:var(--panel, #161b26); border:1px solid var(--line, #252d3d); border-radius:12px; padding:16px; margin-bottom:14px; box-shadow:0 4px 14px rgba(0,0,0,.18); }
+.rp-card { min-width:0; background:var(--panel, #161b26); border:1px solid var(--line, #252d3d); border-radius:12px; padding:16px; margin-bottom:14px; box-shadow:0 4px 14px rgba(0,0,0,.18); }
 .rp-section-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px; flex-wrap:wrap; }
 .rp-section-head h3 { color:var(--text, #edf0f7); margin:0; font-size:14px; font-weight:650; }
 .rp-section-head>span,.rp-section-head>a { color:var(--muted, #8691a6); font-size:11.5px; text-decoration:none; }
@@ -71,7 +71,7 @@
 .rp-form .rp-win { background:rgba(108,229,155,.14); }.rp-form .rp-loss { background:rgba(255,122,112,.14); }.rp-form .rp-neutral { background:var(--panel-2, #1c2230); }
 
 /* Scoped Tables & Sticky First Column */
-.rp-table-wrap { overflow-x:auto; -webkit-overflow-scrolling:touch; border:1px solid var(--line, #252d3d); border-radius:10px; background:var(--panel, #161b26); }
+.rp-table-wrap { max-width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; border:1px solid var(--line, #252d3d); border-radius:10px; background:var(--panel, #161b26); }
 .rp-table { font-size:13px; line-height:1.5; width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
 .rp-table th,.rp-table td { white-space:nowrap; padding:10px 10px; text-align:right; border-bottom:1px solid var(--line, #252d3d); vertical-align:middle; }
 .rp-table thead th { cursor:default; font-size:11.5px; font-weight:600; color:var(--muted, #8691a6); background:var(--bg-elevated, #121721); position:static; top:auto; }
@@ -139,11 +139,11 @@
 /* Responsive Breakpoints */
 @media(min-width:1440px) { .rp-kpis { grid-template-columns:repeat(6,minmax(0,1fr)); } }
 @media(max-width:1100px) {
-  .rp-overview { grid-template-columns:1fr; }
-  .rp-overview>div:last-child { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .rp-overview { grid-template-columns:minmax(0,1fr); }
+  .rp-overview>div:last-child { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px; }
 }
 @media(max-width:960px) {
-  .rp-layout { grid-template-columns:1fr; gap:14px; }
+  .rp-layout { grid-template-columns:minmax(0,1fr); gap:14px; }
   .rp-directory { position:static; padding:12px; border-radius:12px; }
   .rp-directory input { margin:8px 0 10px; }
   .rp-player-list { display:flex; flex-direction:row; gap:8px; max-height:none; min-height:0; overflow-x:auto; overflow-y:hidden; scroll-snap-type:x mandatory; padding-bottom:4px; -webkit-overflow-scrolling:touch; }
@@ -163,7 +163,7 @@
   .rp-rating span { max-width:none; }
   .rp-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
   .rp-kpis>div { padding:11px 12px; }
-  .rp-overview>div:last-child { grid-template-columns:1fr; gap:0; }
+  .rp-overview>div:last-child { grid-template-columns:minmax(0,1fr); gap:0; }
   .rp-tabs a { padding:8px 12px; }
   .rp-table { min-width:660px; }
 }
