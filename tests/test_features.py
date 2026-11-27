@@ -184,16 +184,33 @@ class Features(unittest.TestCase):
             for v in vals:
                 self.assertTrue(500 <= v <= 1500)
 
-    def test_rating_includes_mmr_at_quarter_weight(self):
+    def test_three_mode_rating_mmr_prior_and_perf(self):
         m = match()
         base = balance.build_ratings([m])
         from unittest.mock import patch as _patch
-        with _patch.object(stats, "MMR", {"player-0": 9999}):
+        with _patch.object(stats, "MMR", {"player-0": 4500}):
             high = balance.build_ratings([m])
         key = next(k for k, p in base.items() if p["name"] == "player-0")
-        expected = 0.25 * ((9999 - 2000) / 30)
-        self.assertAlmostEqual(high[key]["rating"] - base[key]["rating"], expected, delta=0.2)
-        self.assertTrue(all("rel" in p for p in base.values()))
+        # All three modes must exist and higher MMR must lift ratings
+        for mode_key in ("balanced", "inhouse", "ladder"):
+            self.assertIn(mode_key, high[key]["modes"])
+        self.assertGreater(high[key]["modes"]["balanced"]["rating"] - base[key]["modes"]["balanced"]["rating"], 100.0)
+        self.assertGreater(high[key]["modes"]["inhouse"]["rating"] - base[key]["modes"]["inhouse"]["rating"], 80.0)
+        self.assertGreater(high[key]["modes"]["ladder"]["rating"] - base[key]["modes"]["ladder"]["rating"], 140.0)
+        for p in high.values():
+            b = p["modes"]["balanced"]
+            ih = p["modes"]["inhouse"]
+            ld = p["modes"]["ladder"]
+            self.assertAlmostEqual(b["rating"], 0.75 * b["bt"] + 0.25 * b["perf"], delta=0.15)
+            self.assertAlmostEqual(ih["rating"], 0.65 * ih["bt"] + 0.35 * ih["perf"], delta=0.15)
+            self.assertAlmostEqual(ld["rating"], 0.90 * ld["bt"] + 0.10 * ld["perf"], delta=0.15)
+        # Unified S=64 across all modes; speed of adaptation: inhouse (lam=0.40) > balanced (lam=1.20) > ladder (lam=3.00)
+        for spec in balance.RATING_MODES.values():
+            self.assertEqual(spec["scale_s"], 64.0)
+        self.assertGreater(abs(base[key]["modes"]["inhouse"]["bt_delta"]), abs(base[key]["modes"]["balanced"]["bt_delta"]))
+        self.assertGreater(abs(base[key]["modes"]["balanced"]["bt_delta"]), abs(base[key]["modes"]["ladder"]["bt_delta"]))
+        ladder_mode = balance.build_ratings([m], mode="ladder")
+        self.assertEqual(ladder_mode[key]["rating"], base[key]["modes"]["ladder"]["rating"])
 
     def test_missing_net_worth_does_not_create_false_role_rank(self):
         m = match()

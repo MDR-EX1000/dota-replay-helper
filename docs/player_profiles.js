@@ -178,9 +178,17 @@
     root.querySelector("#profileSearch").addEventListener("input", e => { state.query = e.target.value; directory(); });
     function profileHeader(profile) {
       const p = profile.player;
+      const modeLabels = { balanced: "标准均衡", inhouse: "对黑实战", ladder: "天梯主导" };
+      const modeKey = Object.prototype.hasOwnProperty.call(modeLabels, p.ratingMode) ? p.ratingMode : "balanced";
+      const modeName = modeLabels[modeKey];
+      const hasModes = p.modes && p.modes.balanced && p.modes.inhouse && p.modes.ladder;
+      const ratingLabel = hasModes ? `对黑综合分 · ${modeName}` : "对黑综合分";
+      const ratingSub = hasModes
+        ? `均衡 ${number(p.modes.balanced.rating,1)} / 实战 ${number(p.modes.inhouse.rating,1)} / 天梯 ${number(p.modes.ladder.rating,1)} · 登记 MMR ${p.mmrNum == null ? "未登记" : number(p.mmrNum)}`
+        : `登记 MMR ${p.mmrNum == null ? "未登记" : number(p.mmrNum)}`;
       return `<header class="rp-header"><div class="rp-person">${avatarHtml(p)}<div><div class="rp-eyebrow">PLAYER PROFILE · 练习赛档案</div><h2>${esc(p.name)}</h2>
         <div class="rp-header-meta"><span>${esc(p.role)}</span>${p.provisional ? '<span class="rp-status">评分暂定</span>' : ""}${p.identity_status === "unresolved" ? '<span class="rp-status">身份待确认</span>' : ""}<span>最近出场 ${esc(profile.lastSeen)}</span></div></div></div>
-        <div class="rp-rating"><small>对黑综合分</small><strong>${number(p.rating,1)}</strong><span>登记 MMR ${p.mmrNum == null ? "未登记" : number(p.mmrNum)}</span></div></header>
+        <div class="rp-rating"><small>${esc(ratingLabel)}</small><strong>${number(p.rating,1)}</strong><span>${esc(ratingSub)}</span></div></header>
       <p class="rp-scope">数据范围：本项目已录入的 ${profile.games} 场练习赛 · 昵称取最新比赛记录，固定别名优先 · 非完整天梯战绩</p>
       <div class="rp-kpis">
         <div><small>胜率</small><strong>${percent(profile.winRate)}</strong><span>${profile.wins} 胜 / ${profile.losses} 负${profile.unknown ? " / " + profile.unknown + " 场结果未知" : ""}</span></div>
@@ -291,6 +299,12 @@
         const player = players.find(p=>p.id===state.id);
         current = player ? buildProfile(player,matches) : null;
         if (current && state.hero !== "all" && !current.heroes.some(h => h.key === state.hero)) state.hero = "all";
+        directory(); render();
+      },
+      refresh() {
+        if (!state.id) return;
+        const player = players.find(p => p.id === state.id);
+        current = player ? buildProfile(player, matches) : null;
         directory(); render();
       },
       get id() { return state.id; }

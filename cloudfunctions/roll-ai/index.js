@@ -114,25 +114,35 @@ function readBody(req) {
 function buildSystem(context = {}) {
   const ctx = context || {};
   const part = v => (v === undefined || v === null || v === '' ? '-' : v);
+  const mode = ctx.ratingMode || null;
   const players = (ctx.players || []).map(p => {
     const baseRole = p.roleDisplay || p.role;
     const roleLabel = (p.flex && !String(baseRole || '').includes('全能'))
       ? `${part(baseRole)}（全能）`
       : part(baseRole);
     const hasCoreRate = p.coreRate !== undefined && p.coreRate !== null && p.coreRate !== '' && p.coreRate !== '-';
-    return `- ${p.name} | 综合分 ${part(p.rating)}（Elo ${part(p.elo)} / 表现分 ${part(p.perf)} / 相对表现分 ${part(p.rel)}）`
+    const hasNewBreakdown = p.bt !== undefined || p.mmrPrior !== undefined || !!mode;
+    const scoreDetail = hasNewBreakdown
+      ? `MMR底 ${part(p.mmrPrior)} / 胜负BT ${part(p.bt)} / 多维表现 ${part(p.perf)}`
+      : `Elo ${part(p.elo)} / 表现分 ${part(p.perf)} / 相对表现分 ${part(p.rel)}`;
+    return `- ${p.name} | 综合分 ${part(p.rating)}（${scoreDetail}）`
       + ` | ${roleLabel}${hasCoreRate ? ` | 核心率 ${p.coreRate}` : ''}`
       + ` | KDA ${part(p.kda)} | GPM ${part(p.gpm)} | XPM ${part(p.xpm)} | MMR ${part(p.mmr)}`;
   }).join('\n');
 
   const lineups = (ctx.lineups || []).map((l, i) =>
     `方案${i + 1}: A[${l.team_a.join('、')}] vs B[${l.team_b.join('、')}]` +
-    ` | 预测胜率 ${(l.pa * 100).toFixed(1)}% | 平衡分 ${Number(l.score).toFixed(1)}`
+    ` | 预测胜率 ${(l.pa * 100).toFixed(1)}% | 平衡分 ${Number(l.score).toFixed(1)}` +
+    (typeof l.core_diff === 'number' ? ` | 核心差 ${l.core_diff.toFixed(1)}` : '')
   ).join('\n');
 
   const adopted = ctx.adopted
     ? `\n当前已采用方案：A[${ctx.adopted.team_a.join('、')}] vs B[${ctx.adopted.team_b.join('、')}]`
     : '';
+
+  const modeLine = mode
+    ? `当前启用评分版本：${mode.label}（${mode.desc}）。`
+    : '支持统一 S=64 三套评分版本：标准均衡（默认，75% 胜负BT·λ=1.20 + 25% 表现）、对黑实战（65% 胜负BT·λ=0.40 + 35% 表现）、天梯主导（90% 胜负BT·λ=3.00 + 10% 表现）。';
 
   return [
     '你是 Dota 2 对黑匹配助手，用中文和用户交流。',
@@ -145,26 +155,22 @@ function buildSystem(context = {}) {
     lineups || '（无）',
     adopted,
     '',
-    '【评分口径（2026-11-06 版）】',
-    '综合分 = 0.4 × Elo + 0.25 × 表现分 + 0.1 × 对局相对表现分 + 0.25 × MMR分。',
-    '- Elo：初始 1000，K=32；按两队平均分计算期望胜率，胜方 5 人同加、败方 5 人同减。',
-    '- 表现分：对固定位置基准的绝对表现，1000 + 500 × Σ[权重 × (实际值/基准值 − 1)]；'
-      + '权重 KDA 40%、GPM 15%、XPM 15%、伤害/经济 30%；'
-      + '基准为核心 3.7 / 540 / 720 / 1.59，酱油 2.4 / 335 / 490 / 1.40；再按 n/(n+5) 向 1000 收缩。',
-    '- 对局相对表现分：每场按补刀分核心组（每队前 3，共 6 人）和酱油组（每队后 2，共 4 人）；'
-      + '组内 KDA/GPM/XPM/伤害经济比分别除以组均值，按同一权重合成 R；'
-      + '单场 = 1000 + 500 × (R − 1)，限制在 500–1500；再按 n/(n+5) 收缩。',
-    '- MMR分 = 1000 + (MMR − 3000) / 30；未登记 MMR 默认按 2000 计算（966.7 分）。',
-    '- 胜率仅展示，避免与 Elo 重复计算。',
-    '讨论分队时以综合分为主要依据。',
+    '【评分口径】',
+    modeLine,
+    '- MMR先验底子 = 1000 + (MMR − 3000) / 15；未登记 MMR 默认按 2000 计算（933.3 分）。',
+    '- 胜负拟合分（5v5 Bradley-Terry，统一标度 S=64）：对全部有效对局做全局正则逻辑回归，L2 正则项拉向各自 MMR 底子（对黑实战 λ=0.40 约 40 场对半，标准均衡 λ=1.20 约 120 场对半，天梯主导 λ=3.00 约 300 场对半），自动考虑队友与对手强弱且与比赛顺序无关。',
+    '- 多维表现分（对黑实战 35%，标准均衡 25%，天梯主导 10%）：复用单局多维评分（输出/参战/经济/推塔/承伤/控制/视野/治疗/存活），按当场核心/辅助同位置中心化后场均收缩。',
+    '- 胜率仅展示，避免与胜负拟合重复计算。',
+    '讨论分队时以当前模式的综合分为主要依据，同时兼顾核心位对位均衡。',
     '',
     '【分队规则】',
     '1. 每队正好 5 人，两队共 10 人，且必须正好覆盖给定的 10 人。',
     '2. R2 每队结构（全能补位）：全能玩家默认当酱油；仅固定核心较少的一队按核心率从高到低用本队全能补核心（最多补到两队持平），补位后两队有效核心数差必须 ≤ 1。',
-    '3. R3/R4 强度平衡：两队综合均分差尽量 ≤ 10，预测胜率尽量落在 45%–55%，平衡分越高越好。',
-    '4. R5 不堆叠：综合分前 2 名尽量不要在同一队。',
+    '3. R3/R4 强度平衡：两队综合均分差尽量 ≤ 12，预测胜率尽量落在 45%–55%（S=64），平衡分越高越好。',
+    '4. R5 不堆叠：综合分前 2 名尽量不要在同一队，核心位前 2 名也尽量不要在同一队。',
     '5. R6 后 2 名分开（优先满足）：综合分最低的 2 名尽量不要在同一队。',
-    '6. 只能调整已选的 10 人，不要建议换人。',
+    '6. 核心对位：在总均分平衡的基础上，尽量让两队有效核心均分也接近，避免“双强核打强辅”。',
+    '7. 只能调整已选的 10 人，不要建议换人。',
     '',
     '【工具】',
     '当用户要求给出、调整或重新生成阵容时，必须调用 display_match 展示，不要只在文字里列名单。',

@@ -52,6 +52,12 @@ def collect_players(matches=None):
             "samples": p["samples"],
             "name": p["name"],
             "rating": p["rating"],
+            "ratingMode": p.get("rating_mode", balance.DEFAULT_RATING_MODE),
+            "bt": p.get("bt"),
+            "btDelta": p.get("bt_delta"),
+            "mmrPrior": p.get("mmr_prior"),
+            "avgMatchScore": p.get("avg_match_score"),
+            "modes": p.get("modes"),
             "elo": p["elo"],
             "perf": p["perf"],
             "rel": p.get("rel"),
@@ -125,7 +131,14 @@ TEMPLATE = r"""<!DOCTYPE html>
       </div>
     </div>
   </div>
-  <button type="button" class="header-cta" id="headerRollBtn" onclick="navigateTab('roll')">去 Roll 阵容 →</button>
+  <div class="header-actions">
+    <div class="rating-switch" id="ratingModeSwitch" role="group" aria-label="评分版本切换">
+      <button type="button" class="rm-btn active" data-rating-mode="balanced" aria-pressed="true" title="75% 胜负拟合(约120场对半) + 25% 多维单局表现">标准均衡</button>
+      <button type="button" class="rm-btn" data-rating-mode="inhouse" aria-pressed="false" title="65% 胜负拟合(约40场对半) + 35% 多维单局表现">对黑实战</button>
+      <button type="button" class="rm-btn" data-rating-mode="ladder" aria-pressed="false" title="90% 胜负拟合(约300场对半) + 10% 多维单局表现">天梯主导</button>
+    </div>
+    <button type="button" class="header-cta" id="headerRollBtn" onclick="navigateTab('roll')">去 Roll 阵容 →</button>
+  </div>
 </header>
 
 <nav class="tabs" aria-label="主导航">
@@ -139,7 +152,8 @@ TEMPLATE = r"""<!DOCTYPE html>
 </nav>
 
 <section id="pane-stats" class="pane active">
-  <h2>玩家数据汇总（默认按胜率降序，点击表头切换排序）</h2>
+  <h2>玩家数据汇总（默认按胜率降序，点击表头切换排序；悬停综合分查看三版本拆解）</h2>
+  <div class="mode-bar" id="statsModeBar"></div>
   <div class="stats-kpis" id="statsKpis"></div>
   <div class="stats-toolbar">
     <div class="search-box">
@@ -192,7 +206,15 @@ TEMPLATE = r"""<!DOCTYPE html>
 </section>
 
 <section id="pane-roll" class="pane">
-  <h2>1. 选择上场玩家 <span id="hint" class="roll-hint"></span></h2>
+  <div class="roll-head-row">
+    <h2>1. 选择上场玩家 <span id="hint" class="roll-hint"></span></h2>
+    <div class="rating-switch" id="rollModeSwitch" role="group" aria-label="Roll 评分版本切换">
+      <button type="button" class="rm-btn active" data-rating-mode="balanced" aria-pressed="true" title="75% 胜负拟合(约120场对半) + 25% 多维单局表现">标准均衡</button>
+      <button type="button" class="rm-btn" data-rating-mode="inhouse" aria-pressed="false" title="65% 胜负拟合(约40场对半) + 35% 多维单局表现">对黑实战</button>
+      <button type="button" class="rm-btn" data-rating-mode="ladder" aria-pressed="false" title="90% 胜负拟合(约300场对半) + 10% 多维单局表现">天梯主导</button>
+    </div>
+  </div>
+  <div class="mode-bar" id="rollModeBar"></div>
   <div class="grid" id="players" data-player-id=""></div>
 
   <h2 style="margin-top:26px">2. 结果</h2>
@@ -257,51 +279,48 @@ TEMPLATE = r"""<!DOCTYPE html>
 
 <section id="pane-rules" class="pane">
   <div class="rules-box">
-    <h3 style="margin-top:0">一、评分口径</h3>
-    <p><code>综合分 = 0.4 × Elo + 0.25 × 表现分 + 0.1 × 对局相对表现分 + 0.25 × MMR分</code></p>
-    <p><code>MMR分 = 1000 + (MMR − 3000) / 30</code>：3000 MMR 对应 1000 分，每 1000 MMR 差 33.3 分；未登记 MMR 按 2000 计算（966.7 分）。</p>
-    <p><code>对局相对表现分</code>：每场按补刀分核心组（6 人）/ 酱油组（4 人），组内 KDA、GPM、XPM、伤害经济比分别除以组均值，按表现分同权重合成，单场 = 1000 + 500 ×(比值−1)，再按场次 n/(n+5) 收缩。</p>
-    <p class="rules-note">Elo 本身已经包含胜负信息，所以不再单独加胜率分，避免重复计算；胜率只在数据表中展示。</p>
-    <p><b>Elo</b>：初始 1000，K=32。每场按队伍平均分计算期望胜率，再给 5 人同步加减。</p>
-    <p><b>表现分</b>：绝对数值 + 位置基准（不做百分位排名），权重统一：</p>
+    <h3 style="margin-top:0">一、评分口径（统一 S=64 · 三版本可切换）</h3>
+    <p>页面右上角与 Roll 页均支持一键切换三套评分口径，全站共用同一套公式与同一把胜率刻度（<code>S = 64</code>），统计表、玩家资料、Roll 分队与 AI 助手同步生效：</p>
     <div class="table-wrap">
       <table>
-        <tr><th>指标</th><th>权重</th><th>基准（核心 / 酱油）</th></tr>
-        <tr><td>KDA</td><td>40%</td><td>3.7 / 2.4</td></tr>
-        <tr><td>GPM</td><td>15%</td><td>540 / 335</td></tr>
-        <tr><td>XPM</td><td>15%</td><td>720 / 490</td></tr>
-        <tr><td>伤害/经济</td><td>30%</td><td>1.59 / 1.40</td></tr>
+        <tr><th>版本</th><th>计算公式</th><th>参数（统一 <code>S=64</code>）</th><th>特点</th></tr>
+        <tr><td><b>标准均衡（默认）</b></td><td><code>0.75 × 胜负拟合分(BT) + 0.25 × 多维表现分</code></td><td><code>λ=1.20</code>（约 120 场对半）</td><td>天梯底子与对黑实战最均衡，兼顾单局发挥（含 SVP）与梯队稳定</td></tr>
+        <tr><td><b>对黑实战</b></td><td><code>0.65 × 胜负拟合分(BT) + 0.35 × 多维表现分</code></td><td><code>λ=0.40</code>（约 40 场对半）</td><td>约 40 场即与 MMR 权重五五开，最看重近期对黑胜负与单局发挥，强战绩可直接跨档</td></tr>
+        <tr><td><b>天梯主导</b></td><td><code>0.90 × 胜负拟合分(BT) + 0.10 × 多维表现分</code></td><td><code>λ=3.00</code>（约 300 场对半）</td><td>严格守住天梯大梯队，同档内以真实胜负 + 10% 轻表现破平；历史回测最稳</td></tr>
       </table>
     </div>
-    <p><code>原始表现 = 1000 + 500 × Σ[权重 × (实际值/基准值 − 1)]</code><br>
-       再按场次收缩：<code>1000 + (原始表现−1000) × n/(n+5)</code>。</p>
+    <p><b>MMR 先验底子</b>：<code>MMR底 = 1000 + (MMR − 3000) / 15</code>（3000 MMR 对应 1000 分，每 1000 MMR 差 66.7 分；未登记 MMR 维持默认 2000 → 933.3 分）。</p>
+    <p><b>胜负拟合分（5v5 Bradley-Terry）</b>：把全部有效 5v5 比赛做全局正则逻辑回归（<code>S = 64</code>，均分差 12.8 分 ≈ 55% 胜率、差 66.7 分 / 1000 MMR ≈ 74% 胜率），L2 正则项 <code>λ</code> 将个人实力拉向各自的 <code>MMR底</code>。5v5 每场均势对局提供约 <code>0.01</code> 信息量，因此约 <code>100×λ</code> 场时对黑胜负与 MMR 五五开（40 / 120 / 300 场）。相比旧版顺序 Elo，彻底消除比赛先后顺序偏差，并自动扣除队友与对手强弱的影响。</p>
+    <p><b>多维表现分</b>：逐场复用单局评分（<code>rating.py</code>，涵盖输出、参战、经济、推塔、承伤、控制、视野、治疗、存活，去除败方 9.9 封顶差），减去当场同位置（核心 / 辅助）均值后求场均并按 <code>n/(n+5)</code> 收缩，映射到 <code>1000 + 55 × 收缩均差</code>。彻底消灭旧版 50% 核心率跨线悬崖，且因按队内份额评定，与团队胜负充分解耦。</p>
+    <p class="rules-note">胜率只在数据表中展示，不与胜负拟合重复计分。</p>
   </div>
 
   <div class="rules-box">
-    <h3 style="margin-top:0">二、Roll 规则</h3>
+    <h3 style="margin-top:0">二、Roll 规则（含核心对位保护）</h3>
     <div class="table-wrap">
       <table>
         <tr><th>规则</th><th>要求</th><th>说明</th></tr>
         <tr><td>R1 名单结构</td><td>建议 6 核 + 4 辅</td><td>非硬门槛；全能可计入核心数；不满足记 WARN，仍可正常 roll</td></tr>
-        <tr><td>R2 每队结构</td><td>两队核心数差 ≤ 1</td><td>与无全能时相同。全能（核心率 40%~60%）当补位：默认算酱油；核心少的一边用全能补核心，核心率最高者优先，能补平就补平，补不齐允许保留 1 个差距，差 &gt;1 才淘汰</td></tr>
-        <tr><td>R3 均分差</td><td>两队综合均分差 ≤ 10</td><td>强度接近</td></tr>
-        <tr><td>R4 预测胜率</td><td>45% – 55%</td><td>按 Elo 公式计算</td></tr>
-        <tr><td>R5 不堆叠</td><td>综合分前 2 名不同队</td><td>避免双强同队</td></tr>
-        <tr><td>R6 后 2 名分开</td><td>综合分最低的 2 名不同队</td><td><b>不严格规则</b>：优先满足；满足的方案不足时用其他合格方案补齐，审计记 WARN，不会因此 roll 失败</td></tr>
+        <tr><td>R2 每队结构</td><td>两队核心数差 ≤ 1</td><td>全能（核心率 40%~60%）默认当酱油；固定核心少的一边用核心率最高的全能补核心，能补平就补平，补不齐允许保留 1 个差距，差 &gt;1 才淘汰</td></tr>
+        <tr><td>R3 均分差</td><td>两队综合均分差 ≤ 12</td><td>与 <code>S=64</code> 下的 45%–55% 胜率区间精确对齐，确保两队整体实力接近</td></tr>
+        <tr><td>R4 预测胜率</td><td>45% – 55%</td><td>按统一校准后的 5v5 逻辑回归标度 <code>S=64</code> 计算</td></tr>
+        <tr><td>R5 不堆叠</td><td>综合前 2 及核心前 2 不同队</td><td>既避免综合双强同队，也避免强酱油占前 2 时把两位最强核心堆在同一边</td></tr>
+        <tr><td>R6 后 2 名分开</td><td>综合分最低的 2 名不同队</td><td><b>不严格规则</b>：优先满足；满足的方案不足时按综合平衡度补齐，审计记 WARN</td></tr>
+        <tr><td>核心对位</td><td>两队有效核心均分接近</td><td>在合格方案排序中联合考量 <code>总均分差 + 0.35 × 核心均分差</code>，避免“强核+弱辅 vs 中核+强辅”导致的对线失衡</td></tr>
       </table>
     </div>
-    <p>若没有方案同时满足 R1–R5，按固定顺序放宽并在结果中注明：<br>
-       1. 放宽 R5 → 2. 把 R3 放宽到 15 → 3. 把 R4 放宽到 40%–60%。</p>
+    <p>若没有方案同时满足严格 R1–R5，按固定顺序逐级放宽并在结果中注明：<br>
+       1. 放宽综合前 2（保留双强核分开）→ 2. 放宽全部 R5 → 3. 把 R3 放宽到 18（胜率 43%–57%）→ 4. 把 R4 放宽到 40%–60%（R3 到 25）。</p>
   </div>
 
   <div class="rules-box">
     <h3 style="margin-top:0">三、为什么这样 roll 没问题</h3>
     <ol>
       <li><b>结构约束</b>：只保留两队核心数差 ≤1 的分法；全能默认当酱油，核心少的一边用核心率最高的全能补核心。</li>
-      <li><b>强度硬约束</b>：均分差和预测胜率必须在线内，不达标不进池。</li>
-      <li><b>不抽签、直接排序</b>：合格方案按平衡分从高到低排序，展示前 3 套；优先满足 R6，不足时用平衡分最高的非 R6 方案依次补上。</li>
-      <li><b>规则审计</b>：每套结果都会列出 R1–R6 的实际值和 PASS / WARN / FAIL，现场可核对。</li>
-      <li><b>可复现</b>：同一名单每次得到相同的结果（不抽签）；网页版每次 roll 的方案、合格数量都可见。</li>
+      <li><b>总分 + 核心双平衡</b>：总均分差与预测胜率必须在线内，且排序优先挑选核心位对位也更接近的方案。</li>
+      <li><b>不抽签、确定性排序</b>：合格方案优先满足 R6，再按总均分差与核心均分差综合排序，展示前 3 套。</li>
+      <li><b>规则审计与三版本对比</b>：每套结果列出 R1–R6 及核心对位审计，可一键在「标准均衡」「对黑实战」「天梯主导」间即时切换对比。</li>
+      <li><b>可复现</b>：同一名单在同一模式下每次得到完全相同的结果。</li>
     </ol>
   </div>
 

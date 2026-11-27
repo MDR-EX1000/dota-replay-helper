@@ -196,6 +196,39 @@ test('buildSystem renders roleDisplay, flex, and coreRate when provided', () => 
   assert.equal(unknownLine.includes('核心率'), false);
 });
 
+test('buildSystem formats three ratingMode payloads (balanced, inhouse, ladder) and core_diff', () => {
+  const sysBalanced = buildSystem({
+    ratingMode: { key: 'balanced', label: '标准均衡', desc: '80% 胜负拟合(约150场对半) + 20% 多维单局表现' },
+    players: [
+      { name: 'Ace', rating: 1119.6, mmrPrior: 1100.0, bt: 1140.6, perf: 1035.7, role: '核心', mmr: 4500 }
+    ],
+    lineups: [
+      { team_a: ['Ace', 'P2', 'P3', 'P4', 'P5'], team_b: ['P6', 'P7', 'P8', 'P9', 'P10'], pa: 0.505, score: 99.0, core_diff: 9.7 }
+    ]
+  });
+  assert.match(sysBalanced, /当前启用评分版本：标准均衡/);
+  assert.match(sysBalanced, /- Ace \| 综合分 1119\.6（MMR底 1100 \/ 胜负BT 1140\.6 \/ 多维表现 1035\.7）/);
+  assert.match(sysBalanced, /核心差 9\.7/);
+
+  const sysInhouse = buildSystem({
+    ratingMode: { key: 'inhouse', label: '对黑实战', desc: '65% 胜负拟合(64场对半) + 35% 多维单局表现' },
+    players: [
+      { name: 'Ace', rating: 1127.2, mmrPrior: 1100.0, bt: 1176.4, perf: 1035.7, role: '核心', mmr: 4500 }
+    ]
+  });
+  assert.match(sysInhouse, /当前启用评分版本：对黑实战/);
+  assert.match(sysInhouse, /- Ace \| 综合分 1127\.2（MMR底 1100 \/ 胜负BT 1176\.4 \/ 多维表现 1035\.7）/);
+
+  const sysLadder = buildSystem({
+    ratingMode: { key: 'ladder', label: '天梯主导', desc: '90% 胜负拟合(约300场对半) + 10% 多维单局表现' },
+    players: [
+      { name: 'Ace', rating: 1108.7, mmrPrior: 1100.0, bt: 1116.8, perf: 1035.7, role: '核心', mmr: 4500 }
+    ]
+  });
+  assert.match(sysLadder, /当前启用评分版本：天梯主导/);
+  assert.match(sysLadder, /- Ace \| 综合分 1108\.7（MMR底 1100 \/ 胜负BT 1116\.8 \/ 多维表现 1035\.7）/);
+});
+
 test('rateLimited allows 10 requests in window, blocks the 11th, and expires after 60s', () => {
   _resetHits();
   const base = 1_700_000_000_000;

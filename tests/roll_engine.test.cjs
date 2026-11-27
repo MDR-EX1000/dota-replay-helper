@@ -15,12 +15,36 @@ function mkPlayer(id, overrides = {}) {
   };
 }
 
-test('combinations and expected follow exact math', () => {
+test('combinations, expected, and applyRatingMode follow exact math', () => {
   assert.equal(roll.combinations([1, 2, 3, 4, 5], 2).length, 10);
   assert.deepEqual(roll.combinations([1, 2], 3), []);
   assert.equal(roll.expected(1000, 1000), 0.5);
   assert.ok(roll.expected(1100, 1000) > 0.5);
   assert.ok(Math.abs(roll.expected(1100, 1000) + roll.expected(1000, 1100) - 1) < 1e-12);
+  assert.ok(roll.expected(1020, 1000, 80) > roll.expected(1020, 1000, 100));
+
+  const players = [
+    mkPlayer('p1', {
+      rating: 1119.6,
+      modes: {
+        balanced: { rating: 1119.6, bt: 1140.6, bt_delta: 40.6, mmr_prior: 1100.0, perf: 1035.7, avg_match_score: 6.72 },
+        inhouse: { rating: 1127.2, bt: 1176.4, bt_delta: 76.4, mmr_prior: 1100.0, perf: 1035.7, avg_match_score: 6.72 },
+        ladder: { rating: 1105.6, bt: 1105.6, bt_delta: 5.6, mmr_prior: 1100.0, perf: 1035.7, avg_match_score: 6.72 },
+      },
+    }),
+  ];
+  const m1 = roll.applyRatingMode(players, 'inhouse');
+  assert.equal(m1.key, 'inhouse');
+  assert.equal(players[0].rating, 1127.2);
+  assert.equal(players[0].btDelta, 76.4);
+  const m2 = roll.applyRatingMode(players, 'ladder');
+  assert.equal(m2.key, 'ladder');
+  assert.equal(m2.scaleS, 64);
+  assert.equal(players[0].rating, 1105.6);
+  // Legacy 'outcome' key falls back cleanly to ladder
+  assert.equal(roll.getRatingMode('outcome').key, 'ladder');
+  roll.applyRatingMode(players, 'balanced');
+  assert.equal(players[0].rating, 1119.6);
 });
 
 test('evaluateSplit computes R2 flex fills by highest coreRateNum and flags R2 failures', () => {
@@ -79,48 +103,74 @@ test('selectRollLineups enforces strict R1-R5 and prioritizes R6 bottom-2 separa
   assert.equal(res.all.length, 126);
   assert.equal(res.cores, 5);
   assert.equal(res.flexCount, 1);
-  assert.equal(res.chosenLevel.label, '严格规则 R1-R5');
+  assert.equal(res.chosenLevel.label, '严格规则 R1-R5（含双强核分开）');
   assert.equal(res.chosenLevel.stack, true);
+  assert.equal(res.chosenLevel.coreStack, true);
   assert.deepEqual([...res.top2].sort(), ['p1', 'p2']);
+  assert.deepEqual([...res.coreTop2].sort(), ['p1', 'p2']);
   assert.deepEqual([...res.bot2].sort(), ['p10', 'p9']);
   assert.equal(res.picks.length, 3);
 
   for (const r of res.picks) {
     assert.equal(r.r2ok, true);
-    assert.ok(r.diff <= 10);
+    assert.ok(r.diff <= 12);
     assert.equal(r.a.filter(p => res.top2.has(p.id)).length, 1);
     assert.equal(r.a.filter(p => res.bot2.has(p.id)).length, 1);
+    assert.equal(typeof r.coreDiff, 'number');
+  }
+});
+
+test('selectRollLineups separates core top-2 even when a support is overall #1', () => {
+  const roster = [
+    mkPlayer('sup1', { rating: 1120, role: '酱油' }),
+    mkPlayer('c1', { rating: 1110, role: '核心' }),
+    mkPlayer('c2', { rating: 1100, role: '核心' }),
+    mkPlayer('c3', { rating: 1020, role: '核心' }),
+    mkPlayer('c4', { rating: 1010, role: '核心' }),
+    mkPlayer('c5', { rating: 960, role: '核心' }),
+    mkPlayer('c6', { rating: 950, role: '核心' }),
+    mkPlayer('sup2', { rating: 990, role: '酱油' }),
+    mkPlayer('sup3', { rating: 940, role: '酱油' }),
+    mkPlayer('sup4', { rating: 930, role: '酱油' }),
+  ];
+  const res = roll.selectRollLineups(roster);
+  assert.equal(res.chosenLevel.coreStack, true);
+  assert.deepEqual([...res.top2].sort(), ['c1', 'sup1']);
+  assert.deepEqual([...res.coreTop2].sort(), ['c1', 'c2']);
+  for (const r of res.picks) {
+    assert.equal(r.a.filter(p => res.coreTop2.has(p.id)).length, 1);
   }
 });
 
 test('selectRollLineups relaxes R5 then R3 when strict rules cannot be met', () => {
-  // Top 2 (1100, 1100) can only achieve diff <= 10 when paired with bottom 3 (934, 933, 933) vs five 1000s
+  // Top 2 (1140, 1140) can only achieve diff <= 12 when paired with bottom 3 (910, 905, 905) vs five 1000s
   const needRelaxR5 = [
-    mkPlayer('p1', { rating: 1100, role: '核心' }),
-    mkPlayer('p2', { rating: 1100, role: '核心' }),
+    mkPlayer('p1', { rating: 1140, role: '核心' }),
+    mkPlayer('p2', { rating: 1140, role: '核心' }),
     mkPlayer('p3', { rating: 1000, role: '核心' }),
     mkPlayer('p4', { rating: 1000, role: '核心' }),
     mkPlayer('p5', { rating: 1000, role: '核心' }),
     mkPlayer('p6', { rating: 1000, role: '酱油' }),
     mkPlayer('p7', { rating: 1000, role: '酱油' }),
-    mkPlayer('p8', { rating: 934, role: '核心' }),
-    mkPlayer('p9', { rating: 933, role: '酱油' }),
-    mkPlayer('p10', { rating: 933, role: '酱油' }),
+    mkPlayer('p8', { rating: 910, role: '核心' }),
+    mkPlayer('p9', { rating: 905, role: '酱油' }),
+    mkPlayer('p10', { rating: 905, role: '酱油' }),
   ];
   const r5Res = roll.selectRollLineups(needRelaxR5);
   assert.equal(r5Res.chosenLevel.label, '放宽 R5（允许前2同队）');
   assert.equal(r5Res.chosenLevel.stack, false);
+  assert.equal(r5Res.chosenLevel.coreStack, false);
   assert.ok(r5Res.picks.length >= 1);
 
-  // One 1060 + nine 1000s -> every split has diff = 12, requiring R3 relaxation to 15
+  // One 1075 + nine 1000s -> every split has diff = 15 (pa ≈ 55.8% at S=64), requiring R3 relaxation to 18 (43%-57%)
   const needRelaxR3 = [
-    mkPlayer('q1', { rating: 1060, role: '核心' }),
+    mkPlayer('q1', { rating: 1075, role: '核心' }),
     ...Array.from({ length: 5 }, (_, i) => mkPlayer('q' + (i + 2), { rating: 1000, role: '核心' })),
     ...Array.from({ length: 4 }, (_, i) => mkPlayer('q' + (i + 7), { rating: 1000, role: '酱油' })),
   ];
   const r3Res = roll.selectRollLineups(needRelaxR3);
-  assert.equal(r3Res.chosenLevel.label, '再放宽 R3 到 15');
-  assert.equal(r3Res.chosenLevel.diff, 15);
+  assert.equal(r3Res.chosenLevel.label, '再放宽 R3 到 18');
+  assert.equal(r3Res.chosenLevel.diff, 18);
   assert.equal(r3Res.picks.length, 3);
 
   // Extreme outlier -> diff = 40 -> no valid splits
@@ -220,9 +270,9 @@ test('computeAuditRows preserves R1/R6 and marks stacked R5 as WARN when relaxed
   const top2 = new Set(['p1', 'p2']);
   const bot2 = new Set(['p4', 'p5']);
 
-  // Strict level: stacked top2 -> R5 FAIL; R1 and R6 present
-  const strictRows = roll.computeAuditRows(split, top2, { diff: 10, lo: 0.45, hi: 0.55, stack: true }, bot2, 5, 1);
-  assert.equal(strictRows.length, 6);
+  // Strict level: stacked top2 -> R5 FAIL; R1, R6, and 核心对位 present
+  const strictRows = roll.computeAuditRows(split, top2, { diff: 15, lo: 0.45, hi: 0.55, stack: true, coreStack: true }, bot2, 5, 1, top2);
+  assert.equal(strictRows.length, 7);
   assert.equal(strictRows[0][0], 'R1 名单结构');
   assert.equal(strictRows[0][2], '5 核 + 4 辅 + 1 全能');
   assert.equal(strictRows[0][3], 'PASS');
@@ -232,9 +282,10 @@ test('computeAuditRows preserves R1/R6 and marks stacked R5 as WARN when relaxed
   assert.equal(strictRows[4][3], 'FAIL');
   assert.equal(strictRows[5][0], 'R6 后 2 名分开');
   assert.equal(strictRows[5][3], 'WARN');
+  assert.equal(strictRows[6][0], '核心对位');
 
-  // Relaxed R5 level (stack: false): stacked top2 -> R5 WARN instead of FAIL
-  const relaxedRows = roll.computeAuditRows(split, top2, { diff: 10, lo: 0.45, hi: 0.55, stack: false }, bot2, 5, 1);
+  // Relaxed R5 level (stack: false, coreStack: false): stacked top2 -> R5 WARN instead of FAIL
+  const relaxedRows = roll.computeAuditRows(split, top2, { diff: 15, lo: 0.45, hi: 0.55, stack: false, coreStack: false }, bot2, 5, 1, top2);
   assert.equal(relaxedRows[4][0], 'R5 不堆叠');
   assert.equal(relaxedRows[4][3], 'WARN');
 });

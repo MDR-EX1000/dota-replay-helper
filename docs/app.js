@@ -1,13 +1,64 @@
 /* Main browser UI logic for Dota 2 practice-match statistics, Roll, AI assistant, and replay upload. */
+function loadSavedRatingMode() {
+  try {
+    const saved = localStorage.getItem("ratingMode");
+    if (saved && ReplayRoll.RATING_MODES[saved]) return saved;
+  } catch (_) {}
+  return ReplayRoll.DEFAULT_RATING_MODE;
+}
 const state = {
+  ratingMode: loadSavedRatingMode(),
   selected: new Set(PLAYERS.map(p => p.id)),
   results: [],
   resultsHtml: "",
   rollPool: [],
+  rollTop2: [],
+  rollBot2: [],
+  rollCoreTop2: [],
   adopted: null,
   ai: { messages: [], busy: false, open: false, cards: {} },
 };
+ReplayRoll.applyRatingMode(PLAYERS, state.ratingMode);
 const $ = (id) => document.getElementById(id);
+
+function activeRatingMode() {
+  return ReplayRoll.getRatingMode(state.ratingMode);
+}
+function ratingBreakdownTip(p) {
+  if (!p || !p.modes || !p.modes.balanced || !p.modes.inhouse || !p.modes.ladder) return "";
+  const b = p.modes.balanced, ih = p.modes.inhouse, ld = p.modes.ladder;
+  const fmtSigned = v => (Number(v) >= 0 ? "+" : "") + Number(v).toFixed(1);
+  const avgSc = b.avg_match_score == null ? "-" : Number(b.avg_match_score).toFixed(2);
+  return `标准均衡 ${b.rating.toFixed(1)}（MMR底 ${b.mmr_prior.toFixed(1)} · 胜负修正 ${fmtSigned(b.bt_delta)} · 多维表现 ${b.perf.toFixed(1)} / 单局均 ${avgSc}）\n`
+    + `对黑实战 ${ih.rating.toFixed(1)}（MMR底 ${ih.mmr_prior.toFixed(1)} · 胜负修正 ${fmtSigned(ih.bt_delta)} · 多维表现 ${ih.perf.toFixed(1)}）\n`
+    + `天梯主导 ${ld.rating.toFixed(1)}（MMR底 ${ld.mmr_prior.toFixed(1)} · 胜负修正 ${fmtSigned(ld.bt_delta)} · 多维表现 ${ld.perf.toFixed(1)}）`;
+}
+function syncRatingModeUI() {
+  const mode = activeRatingMode();
+  document.querySelectorAll("[data-rating-mode]").forEach(btn => {
+    const active = btn.dataset.ratingMode === mode.key;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  });
+  const barHtml = `<span class="mode-tag ${mode.key}">${esc(mode.label)}</span>` +
+    `<span class="mode-desc">${esc(mode.desc)} · ${esc(mode.hint)}</span>`;
+  if ($("statsModeBar")) $("statsModeBar").innerHTML = barHtml;
+  if ($("rollModeBar")) $("rollModeBar").innerHTML = barHtml;
+}
+function setRatingMode(modeKey) {
+  const mode = ReplayRoll.applyRatingMode(PLAYERS, modeKey);
+  state.ratingMode = mode.key;
+  try { localStorage.setItem("ratingMode", mode.key); } catch (_) {}
+  syncRatingModeUI();
+  renderStats();
+  renderPlayers();
+  if (typeof profileUI !== "undefined" && profileUI && typeof profileUI.refresh === "function") {
+    profileUI.refresh();
+  }
+  if (state.results.length && state.selected.size === 10) {
+    roll();
+  }
+}
 
 /* ---------- Tabs ---------- */
 document.querySelectorAll(".tab").forEach(btn => {
@@ -231,6 +282,7 @@ function sortStats(key) {
 function renderStatsKpis() {
   const host = $("statsKpis");
   if (!host) return;
+  const mode = activeRatingMode();
   const withWr = PLAYERS.filter(p => p.winRate != null);
   const bestWr = withWr.length ? [...withWr].sort((a, b) => (b.winRate - a.winRate) || (b.games - a.games))[0] : null;
   const topRated = PLAYERS.length ? [...PLAYERS].sort((a, b) => b.rating - a.rating)[0] : null;
@@ -238,7 +290,7 @@ function renderStatsKpis() {
     <div class="stats-kpi"><div class="k">录入场次</div><div class="v">${MATCH_COUNT}</div><div class="s">对黑有效对局</div></div>
     <div class="stats-kpi"><div class="k">活跃选手</div><div class="v">${PLAYERS.length}</div><div class="s">已统计档案</div></div>
     <div class="stats-kpi accent"><div class="k">最高胜率</div><div class="v">${bestWr ? nfmt(bestWr.winRate, 1) + "%" : "暂无"}</div><div class="s">${bestWr ? esc(bestWr.name) + " · " + bestWr.wins + "-" + bestWr.losses : "暂无胜负数据"}</div></div>
-    <div class="stats-kpi gold"><div class="k">榜首综合分</div><div class="v">${topRated ? topRated.rating.toFixed(1) : "暂无"}</div><div class="s">${topRated ? esc(topRated.name) + " · " + esc(topRated.roleDisplay || topRated.role) : "暂无评分"}</div></div>`;
+    <div class="stats-kpi gold"><div class="k">榜首综合分 · ${esc(mode.short)}</div><div class="v">${topRated ? topRated.rating.toFixed(1) : "暂无"}</div><div class="s">${topRated ? esc(topRated.name) + " · " + esc(topRated.roleDisplay || topRated.role) : "暂无评分"}</div></div>`;
 }
 
 function matchesStatsRole(p, role) {
@@ -289,7 +341,9 @@ function renderStats() {
     const cls = c.clsFn ? c.clsFn(p) : (c.cls || "");
     const sampleFields = {gpm:"gold_per_min", xpm:"xp_per_min", kda:"kda", dmgGold:"dmg_gold"};
     const sample = p.samples && p.samples[sampleFields[c.key]];
-    const note = sample === undefined ? "" : `有效样本 ${sample}/${p.games} 场`;
+    const note = c.key === "rating"
+      ? ratingBreakdownTip(p)
+      : (sample === undefined ? "" : `有效样本 ${sample}/${p.games} 场`);
     return `<td class="${cls}" title="${esc(note)}">${c.fmt(p)}</td>`;
   }).join("") + "</tr>").join("") : `<tr><td colspan="${STAT_COLUMNS.length}" class="empty">没有符合筛选条件的玩家</td></tr>`;
 }
@@ -712,7 +766,7 @@ function renderPlayers() {
         <div class="p-meta">${p.games} 场 · 胜率 ${p.winRate == null ? "暂无数据" : nfmt(p.winRate, 1) + "%"} · KDA ${nfmt(p.kda, 2)} · GPM ${nfmt(p.gpm)}</div>
       </div>
       <div class="p-right">
-        <div class="p-rating">${Math.round(p.rating)}</div>
+        <div class="p-rating" title="${esc(ratingBreakdownTip(p))}">${Math.round(p.rating)}</div>
         <a class="rp-roll-link player-link" href="#player=${encodeURIComponent(p.id)}&view=overview" aria-label="${esc('查看 ' + p.name + ' 的玩家资料')}">资料 ↗</a>
       </div>
     </label>`).join("");
@@ -758,8 +812,9 @@ $("top10").onclick = () => {
 function roll() {
   const sel = PLAYERS.filter(p => state.selected.has(p.id));
   if (sel.length !== 10) return;
-  const res = ReplayRoll.selectRollLineups(sel);
-  const { all, valid, preferred, pool, picks, top2, bot2, cores, flexCount, chosenLevel } = res;
+  const mode = activeRatingMode();
+  const res = ReplayRoll.selectRollLineups(sel, { scaleS: mode.scaleS });
+  const { all, valid, preferred, pool, picks, top2, bot2, coreTop2, cores, flexCount, chosenLevel } = res;
   if (!valid.length || !chosenLevel) {
     $("results").innerHTML = `<div class="empty">没有满足最低规则的方案。当前名单是 ${cores} 核 + ${10 - cores - flexCount} 辅 + ${flexCount} 全能，请调整名单或检查数据。</div>`;
     state.results = [];
@@ -771,24 +826,26 @@ function roll() {
   state.rollPool = sel.map(p => p.id);
   state.rollTop2 = [...top2];
   state.rollBot2 = [...bot2];
+  state.rollCoreTop2 = [...coreTop2];
   state.rollLevel = chosenLevel;
   state.adopted = null;
   resetAI();
 
   const probs = pool.map(x => x.pa);
   const basis = `<div class="why" style="margin-bottom:12px">
+    <span class="mode-tag ${mode.key}" style="margin-right:6px">${esc(mode.label)}</span>
     本次共 ${all.length} 种分法；在【${chosenLevel.label}】下合格 ${valid.length} 种；
     其中满足 R6（后 2 名不同队）${preferred.length} 种；
-    展示平衡分最高的前 3 套（优先满足 R6${preferred.length < 3 ? `；满足 R6 的仅 ${preferred.length} 种，不足部分按平衡分从高到低用不满足 R6 的合格方案补上` : ""}），
+    展示综合均分差与核心对位最均衡的前 3 套（优先满足 R6${preferred.length < 3 ? `；满足 R6 的仅 ${preferred.length} 种，不足部分按平衡度从高到低补上` : ""}），
     全部合格方案胜率 ${(Math.min(...probs) * 100).toFixed(1)}%–${(Math.max(...probs) * 100).toFixed(1)}%。
   </div>`;
 
-  $("results").innerHTML = basis + picks.map((r, i) => card(r, i + 1, top2, chosenLevel, bot2, cores, flexCount)).join("");
+  $("results").innerHTML = basis + picks.map((r, i) => card(r, i + 1, top2, chosenLevel, bot2, cores, flexCount, coreTop2)).join("");
   state.resultsHtml = $("results").innerHTML;
   updateAIAction();
 }
 function memberHtml(p) {
-  return `<span class="member"><b>${esc(p.name)}</b><span>${Math.round(p.rating)}</span></span>`;
+  return `<span class="member" title="${esc(ratingBreakdownTip(p))}"><b>${esc(p.name)}</b><span>${Math.round(p.rating)}</span></span>`;
 }
 function winProbBarHtml(pa) {
   const pctA = Math.max(0, Math.min(100, (Number(pa) || 0.5) * 100));
@@ -804,18 +861,21 @@ function winProbBarHtml(pa) {
     </div>
   </div>`;
 }
-function auditRows(r, top2, lv, bot2, cores, flexCount) {
-  const rows = ReplayRoll.computeAuditRows(r, top2, lv, bot2, cores, flexCount);
+function auditRows(r, top2, lv, bot2, cores, flexCount, coreTop2) {
+  const rows = ReplayRoll.computeAuditRows(r, top2, lv, bot2, cores, flexCount, coreTop2);
   return rows.map(([n, req, act, st]) =>
     `<div class="audit-row"><span>${esc(n)} · ${esc(req)}</span><span class="audit-act"><span>${esc(act)}</span><span class="${st === "PASS" ? "ok" : st === "WARN" ? "warn" : "no"}">${esc(st)}</span></span></div>`
   ).join("");
 }
-function card(r, idx, top2, lv, bot2, cores, flexCount) {
+function card(r, idx, top2, lv, bot2, cores, flexCount, coreTop2) {
+  const coreText = typeof r.coreDiff === "number"
+    ? ` · 核心 ${r.coreRa.toFixed(1)} vs ${r.coreRb.toFixed(1)}（差 ${r.coreDiff.toFixed(1)}）`
+    : "";
   return `<div class="card">
     <div class="card-head">
       <div class="card-title">方案 ${idx}</div>
       <div><span class="score">平衡分 ${r.score.toFixed(1)}</span>
-        <div class="prob">预测 ${(r.pa * 100).toFixed(1)}% / ${((1 - r.pa) * 100).toFixed(1)}% · 均分 ${r.ra.toFixed(1)} vs ${r.rb.toFixed(1)}</div>
+        <div class="prob">预测 ${(r.pa * 100).toFixed(1)}% / ${((1 - r.pa) * 100).toFixed(1)}% · 均分 ${r.ra.toFixed(1)} vs ${r.rb.toFixed(1)}${coreText}</div>
       </div>
     </div>
     ${winProbBarHtml(r.pa)}
@@ -829,9 +889,9 @@ function card(r, idx, top2, lv, bot2, cores, flexCount) {
     </div>
     <div class="audit">
       <div class="team-label" style="margin-bottom:6px">规则审计</div>
-      ${auditRows(r, top2, lv, bot2, cores, flexCount)}
+      ${auditRows(r, top2, lv, bot2, cores, flexCount, coreTop2)}
     </div>
-    <div class="why">依据：该方案为合格方案中平衡分靠前者；各项规则及放宽情况见本卡片审计结果。</div>
+    <div class="why">依据：综合考量总均分差与有效核心对位均分差排序；各项规则及放宽情况见本卡片审计结果。</div>
   </div>`;
 }
 
@@ -843,19 +903,27 @@ function playerByName(raw) {
   return ReplayRoll.playerByName(raw, PLAYERS);
 }
 function aiContext() {
+  const mode = activeRatingMode();
   const pool = state.rollPool.map(n => PLAYERS.find(p => p.id === n)).filter(Boolean);
   return {
+    ratingMode: {
+      key: mode.key, label: mode.label, desc: mode.desc,
+      scaleS: mode.scaleS, lambda: mode.lambda, wPerf: mode.wPerf
+    },
     players: pool.map(p => ({
       name: p.name, rating: p.rating, role: p.role,
       roleDisplay: p.roleDisplay || p.role, flex: !!p.flex, coreRate: p.coreRate,
-      elo: p.elo, perf: p.perf, rel: p.rel,
+      bt: p.bt, btDelta: p.btDelta, mmrPrior: p.mmrPrior,
+      perf: p.perf, avgMatchScore: p.avgMatchScore,
+      elo: p.elo, rel: p.rel,
       gpm: p.gpm, xpm: p.xpm, kda: p.kda, mmr: p.mmr
     })),
     lineups: state.results.map(r => ({
       team_a: r.a.map(p => p.name),
       team_b: r.b.map(p => p.name),
       pa: r.pa,
-      score: r.score
+      score: r.score,
+      core_diff: r.coreDiff
     })),
     adopted: state.adopted ? {
       team_a: state.adopted.a.map(p => p.name),
@@ -912,11 +980,12 @@ function addMsg(role, html, extra) {
   return d;
 }
 function seedAI() {
+  const mode = activeRatingMode();
   const summary = state.results.map((r, i) =>
     `方案${i + 1}：平衡分 ${r.score.toFixed(1)}，预测 ${(r.pa * 100).toFixed(1)}%`
   ).join("；");
   addMsg("assistant",
-    `已加载当前 10 人和 3 套方案（${summary}）。想怎么调整？可以直接说“更平衡”“避免某某同队”等。`);
+    `已加载当前 10 人和 3 套方案（模式：${esc(mode.label)}；${summary}）。想怎么调整？可以直接说“更平衡”“避免某某同队”等。`);
 }
 function setAIBusy(busy) {
   state.ai.busy = busy;
@@ -1104,24 +1173,29 @@ function rollPoolRoleCounts() {
 }
 function handleDisplayMatch(tool) {
   const inp = (tool && tool.input) || {};
-  const check = ReplayRoll.validateDisplayMatch(inp, PLAYERS, state.rollPool);
+  const mode = activeRatingMode();
+  const check = ReplayRoll.validateDisplayMatch(inp, PLAYERS, state.rollPool, { scaleS: mode.scaleS });
   if (!check.ok) return check;
   const r = check.split;
   const id = "m" + Date.now() + "_" + Object.keys(state.ai.cards).length;
   state.ai.cards[id] = r;
   const top2 = new Set(state.rollTop2 || []);
   const bot2 = new Set(state.rollBot2 || []);
-  const lv = state.rollLevel || { diff: 10, lo: .45, hi: .55 };
-  addMsg("assistant", matchCardHtml(r, id, inp.reason || "", top2, lv, bot2), "match-wrap");
+  const coreTop2 = new Set(state.rollCoreTop2 || []);
+  const lv = state.rollLevel || { diff: 12, lo: .45, hi: .55, stack: true, coreStack: true };
+  addMsg("assistant", matchCardHtml(r, id, inp.reason || "", top2, lv, bot2, coreTop2), "match-wrap");
   return { ok: true };
 }
-function matchCardHtml(r, id, reason, top2, lv, bot2) {
+function matchCardHtml(r, id, reason, top2, lv, bot2, coreTop2) {
   const { cores, flexCount } = rollPoolRoleCounts();
+  const coreText = typeof r.coreDiff === "number"
+    ? ` · 核心差 ${r.coreDiff.toFixed(1)}`
+    : "";
   return `<div class="match-card">
     <div class="mc-head">
       <div class="mc-title">AI 建议阵容</div>
       <div class="mc-prob">预测 ${(r.pa * 100).toFixed(1)}% / ${((1 - r.pa) * 100).toFixed(1)}%<br>
-        平衡分 ${r.score.toFixed(1)} · 均分 ${r.ra.toFixed(1)} vs ${r.rb.toFixed(1)}</div>
+        平衡分 ${r.score.toFixed(1)} · 均分 ${r.ra.toFixed(1)} vs ${r.rb.toFixed(1)}${coreText}</div>
     </div>
     ${winProbBarHtml(r.pa)}
     <div class="mc-team team-a">
@@ -1132,7 +1206,7 @@ function matchCardHtml(r, id, reason, top2, lv, bot2) {
       <div class="team-label">队伍 B · 核心 ${r.cb} / 酱油 ${5 - r.cb}${r.fillB ? `（含 ${r.fillB} 全能补核）` : ""}</div>
       <div class="members">${[...r.b].sort((x, y) => y.rating - x.rating).map(memberHtml).join("")}</div>
     </div>
-    <div class="audit">${auditRows(r, top2, lv, bot2, cores, flexCount)}</div>
+    <div class="audit">${auditRows(r, top2, lv, bot2, cores, flexCount, coreTop2)}</div>
     ${reason ? `<div class="mc-reason">${esc(reason)}</div>` : ""}
     <div class="mc-actions">
       <button class="primary" onclick="adoptLineup('${id}')">采用此阵容</button>
@@ -1145,11 +1219,12 @@ function adoptLineup(id) {
   state.adopted = r;
   const top2 = new Set(state.rollTop2 || []);
   const bot2 = new Set(state.rollBot2 || []);
-  const lv = state.rollLevel || { diff: 10, lo: .45, hi: .55 };
+  const coreTop2 = new Set(state.rollCoreTop2 || []);
+  const lv = state.rollLevel || { diff: 12, lo: .45, hi: .55, stack: true, coreStack: true };
   const { cores, flexCount } = rollPoolRoleCounts();
   $("results").innerHTML =
     '<div class="adopted-banner">已采用 AI 建议阵容</div>' +
-    card(r, "AI", top2, lv, bot2, cores, flexCount) + state.resultsHtml;
+    card(r, "AI", top2, lv, bot2, cores, flexCount, coreTop2) + state.resultsHtml;
   addMsg("assistant", "已采用这套阵容，主结果区已更新。");
 }
 
@@ -1537,6 +1612,10 @@ async function uploadAndParse(file, code) {
   }
 }
 
+document.querySelectorAll("[data-rating-mode]").forEach(btn => {
+  btn.addEventListener("click", () => setRatingMode(btn.dataset.ratingMode));
+});
+syncRatingModeUI();
 initUploadTab();
 renderStats();
 renderHeroes();
