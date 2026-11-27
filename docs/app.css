@@ -613,6 +613,7 @@ a.hero-link:hover { color:var(--accent); }
 .player input { accent-color:var(--accent); width:16px; height:16px; flex:0 0 16px; margin:0; }
 .p-main { flex:1; min-width:0; }
 .p-name { display:flex; align-items:center; gap:4px; font-weight:650; font-size:13px; min-width:0; }
+.p-name .badge { flex-shrink:0; white-space:nowrap; }
 .p-name-text { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
 .p-meta { color:var(--muted); font-size:11px; margin-top:4px; font-variant-numeric:tabular-nums; }
 .p-right { display:flex; flex-direction:column; align-items:flex-end; gap:4px; flex:0 0 auto; }
