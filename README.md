@@ -3,11 +3,11 @@
 本地解析 Dota 2 重放（`.dem`），统计玩家数据、计算评分，并按规则生成 5v5 对黑阵容。
 也可以在网页上直接上传 `.dem`，由云端自动解析并发布。
 
-已加入玩家个人资料、账号身份修正、缺失数据处理、单场称号和 Steam 头像。完整变更、数据口径和验收方式见 [本轮改动说明](CHANGELOG.md)。当前版本为 v0.1.1。
+已加入玩家个人资料、英雄统计、账号身份修正、缺失数据处理、单场称号和 Steam 头像。完整变更、数据口径和验收方式见 [本轮改动说明](CHANGELOG.md)。当前版本为 v0.1.1。
 
 本机工具支持项目内安装，未安装时自动回退全局 tcb/npm；交接内容、只读预检和正式发布前的顺序见 [发布准备与交接](PREPARE_RELEASE.md)。运行 `python release_preflight.py --local-only` 可查看就绪状态，不会登录或发布。
 
-也可运行 `python -B -m unittest discover -s tests` 和 `node --test tests/player_profiles.test.cjs` 跑测试，不会连接腾讯云或刷新 Steam 头像。
+也可运行 `python -B -m unittest discover -s tests` 和 `node --test tests/player_profiles.test.cjs tests/roll_engine.test.cjs tests/roll_ai.test.cjs`（或 `node --test tests/*.test.cjs`）跑测试，不会连接腾讯云或刷新 Steam 头像。
 
 ## 数据流
 
@@ -48,12 +48,13 @@ replay/
 ├── steam_profiles.py          # 随录像变化刷新头像，公开缓存
 ├── steam.secret.example.json  # Steam Key 配置模板，真实配置忽略
 ├── legacy_identities.json     # 人工确认旧昵称对应的账号
-├── CHANGELOG.md / tests/      # 本轮变更说明与回归测试
+├── CHANGELOG.md               # 历次改动说明与验收记录
+├── tests/                     # 回归测试（Python unittest + player_profiles / roll_engine / roll_ai .test.cjs）
 ├── PREPARE_RELEASE.md / release_preflight.py  # 交接清单与离线发布预检
 ├── tcb.cmd / npm.cmd / tools/ # 项目内工具入口（未安装时回退全局）
 ├── reparse_known.py           # 安全重解析已有比赛
 ├── make_name_maps.py          # 中文装备/技能名映射
-├── item_names_zh.json / item_aliases.json / item_ids.json
+├── item_names_zh.json / item_aliases.json / item_ids.json / item_costs.json / ability_names_zh.json
 ├── deploy_tcb.py              # 腾讯云静态发布（发布前自动扫描新录像）
 ├── scan_new.py                # 扫描 dem/ 和 Dota 客户端重放目录，解析新增练习赛
 ├── check_dem.py               # 检查已解析比赛是否都有本地录像
@@ -69,8 +70,11 @@ replay/
 ├── baselines.json             # 核心/酱油表现分基准
 ├── hero_names_zh.json         # 英雄英文 key → 中文名
 ├── mmr.json                   # 玩家 MMR 登记（默认空 = 未登记）
-├── docs/index.html            # 公开网页
-├── docs/player_profiles.js / .css  # 玩家资料页源码
+├── docs/index.html            # 公开网页入口（七 Tab，内联注入公开数据）
+├── docs/app.css               # 主界面样式表
+├── docs/roll_engine.js        # 对黑分队、全能补位与规则审计核心逻辑（UMD）
+├── docs/app.js                # 主界面交互、英雄统计、比赛明细、AI 对话与上传逻辑
+├── docs/player_profiles.js / .css  # 玩家资料页源码与样式（UMD）
 ├── docs/hero_portraits.json / item_icons.json  # 在线图片地址映射
 ├── docs/vendor/               # marked + DOMPurify（本地托管）
 ├── docs/data/matches.js       # 比赛明细数据（公开，无 SteamID）
@@ -84,10 +88,16 @@ replay/
 
 | 路径 | 说明 |
 |---|---|
-| `stats.py` | 汇总玩家数据（胜率、KDA、GPM/XPM、伤害/经济等） |
-| `balance.py` | 计算 Elo + 表现分，枚举并排序 5v5 分法 |
-| `roll.py` | 规则化 roll（R1–R5），只在合格方案里随机 |
-| `make_web.py` | 生成统计、玩家资料、比赛明细等六 Tab 网页到 `docs/index.html` |
+| `stats.py` | 汇总玩家数据（胜率、定位/全能、KDA、GPM/XPM、伤害/经济等） |
+| `balance.py` | 计算 Elo + 表现分 + 对局相对表现分 + MMR 分，枚举并排序 5v5 分法 |
+| `roll.py` | 规则化分队（R1–R6 与全能补位），确定性排序输出最佳方案与合格池明细 |
+| `hero_stats.py` | 聚合英雄出场、出场率、原始胜率、阵营胜率、谁最爱玩、人柱力及克制/被克榜 |
+| `make_web.py` | 生成数据统计、玩家资料、英雄统计、比赛明细、Roll 阵容、上传录像、规则说明七 Tab 网页到 `docs/index.html` |
+| `docs/app.css` | 主界面样式表（统计表、英雄统计、比赛明细、Roll 卡片、AI 抽屉、上传区） |
+| `docs/roll_engine.js` | 5v5 分队枚举、全能补位、R1–R6 审计与 AI 阵容校验引擎（UMD，供网页与 Node 测试共用） |
+| `docs/app.js` | 主界面前端交互、路由、图表渲染、AI 流式对话与分片上传逻辑 |
+| `docs/player_profiles.js` / `.css` | 玩家资料页组件与样式（UMD） |
+| `tests/player_profiles.test.cjs` / `roll_engine.test.cjs` / `roll_ai.test.cjs` | 玩家资料、分队引擎与 AI 云函数 Node 单元测试 |
 | `sync_cloud.py` | 补回网页上传的比赛到本地 `json/`，不发布 |
 | `make_match_data.py` | 从比赛 JSON 生成 `docs/data/matches.js` |
 | `reparse_known.py` | 只重解析已有比赛，补齐事件/经济/装备时间线 |
@@ -180,8 +190,8 @@ python reparse_known.py --all-known
 | 概览 | Steam 头像、最新录像昵称/固定别名、定位、登记 MMR、综合分、胜负、KDA、GPM/XPM、伤害、近期状态、常用英雄、称号累计 |
 | 比赛记录 | 按英雄及结果筛选，每页 10 场，展示终局装备和称号，可进入比赛详情 |
 | 英雄统计 | 出场次数、胜率、KDA、GPM/XPM、最近使用时间 |
-| 队友 | 同队场次、胜负、同队胜率、最近同队时间，可进入队友资料 |
-| 对手 | 交手场次、胜负、对抗胜率、最近交手时间，可进入对手资料 |
+| 队友 | 同队场次、胜负、同队胜率、最近同队时间（满足样本与胜率差条件时标记好基友/冤家），可进入队友资料 |
+| 对手 | 交手场次、胜负、对抗胜率、最近交手时间（满足样本与胜率差条件时标记安全带/克星），可进入对手资料 |
 
 队友和对手的胜负均以当前资料页玩家为视角；未知结果不计入胜率分母，阵营缺失时不推断队友/对手关系。缺失数值不当成 0，平均值附有效样本数。所有数据仅覆盖本项目录入的练习赛，不代表完整天梯战绩。
 
@@ -190,6 +200,23 @@ MMR 仍通过 `mmr.json` 手动登记。本轮没有加入段位查询或自动�
 资料链接格式为 `#player=p_…&view=overview`，其余栏目为 `matches`、`heroes`、`peers`、`opponents`。链接使用公开玩家标识，支持直接打开和浏览器返回。
 
 英雄和物品图片来自 Steam CDN，本地只保存地址映射（`docs/hero_portraits.json`、`docs/item_icons.json`），不下载图片文件。图片加载失败时保留文字或占位。人物头像、英雄及物品图片分别处理，后两者不需要 Steam API Key。界面结构参考及实现细节见 [本轮改动说明](CHANGELOG.md)。
+
+## 英雄统计
+
+「英雄统计」Tab 由 `hero_stats.py` 直接聚合公开比赛明细（`docs/data/matches.js` 中的 `matches` 列表），由 `make_web.py` 生成页面时注入，不读取或暴露原始 SteamID：
+
+- **基础口径与筛选**：
+  - **出场场次**：该英雄在多少场有效比赛中出现过（同一场内同一英雄最多计 1 次；缺少英雄标识的玩家记录直接跳过）。
+  - **出场率** = 出场场次 / 总场次。
+  - **原始胜率** = 所在队伍获胜场次 / 已分出胜负的出场场次（不做平滑或场次收缩；未知胜负不计入分母）。
+  - 列表默认按出场降序，默认过滤**最少出场 `>= 3` 场**（前端输入框可随时调整，点击表头可切换排序）。
+- **谁最爱玩与人柱力**：
+  - **谁最爱玩**：使用该英雄场次最多的玩家（同场次依次比较胜场、玩家名）。
+  - **人柱力**：使用该英雄 **`>= 3` 场**且**原始胜率 `> 50%`** 的玩家中胜率最高者（同胜率依次比较胜场、出场场次、玩家名）；无人达标时显示**“虚位以待”**。
+- **英雄详情页（`#hero=<key>`）**：
+  - 展示该英雄的总出场、出场率、胜负、原始胜率，以及**天辉胜率 / 夜魇胜率**（各阵营出场场次、胜负与原始胜率）。
+  - **克制榜 / 被克榜**：按双方不同阵营的有向交手统计（仅计胜负已知场次），与同一对手英雄**交手 `>= 3` 场**时，胜率 **`>= 60%`** 进入克制榜、**`<= 40%`** 进入被克榜；按胜率与交手场次排序，各**最多展示 10 个**，不足不凑数。
+  - **谁在玩**（全部使用者的出场、胜负与胜率，可跳转玩家资料）与**对局记录**（最新在前，可跳转单场明细）。
 
 ## 本地身份修正与单场称号（v1）
 
@@ -218,7 +245,7 @@ python -m http.server 8765 --bind 127.0.0.1 --directory cloudrun_test/preview
 
 浏览器访问 `http://127.0.0.1:8765/#match=9064411460`。`--local-preview` 清空云端上传和 AI 接口，仅生成本地静态文件；不会推送、发布，也不会覆盖已跟踪的 `docs/` 历史数据。无有效比赛时生成器会保留现有页面并退出。解析器需先按 `mantatool/go.mod` 的本地 manta 依赖完成构建。
 
-验证命令：`python -B -m unittest discover -s tests -v`、`node --test tests/player_profiles.test.cjs`；在 `mantatool/` 中运行 `go test .`。
+验证命令：`python -B -m unittest discover -s tests -v`、`node --test tests/player_profiles.test.cjs tests/roll_engine.test.cjs tests/roll_ai.test.cjs`（或 `node --test tests/*.test.cjs`）；在 `mantatool/` 中运行 `go test .`。
 
 ## Steam 头像
 
@@ -232,21 +259,36 @@ python -m http.server 8765 --bind 127.0.0.1 --directory cloudrun_test/preview
 
 如需在生成页面时禁止查询 Steam 头像 API，添加 `--no-avatar-refresh`；浏览器仍按需加载在线图片。`--local-preview` 关闭云端上传和 AI 接口，头像同步仍遵循录像变化规则。
 
+## 对黑 Roll 与分队规则
+
+10 名上场玩家共 `C(10,5)/2 = 126` 种 5v5 分法，按规则筛选并审计：
+
+- **R1 名单结构**：建议 6 核 + 4 辅（非硬性门槛；全能可计入核心上限，不满足记 `WARN`）。
+- **R2 每队结构**：两队有效核心数差 `≤ 1`。全能（核心率 40%–60%）默认按酱油计，仅固定核心较少的一边按核心率从高到低用本队全能补核心以缩小差距；补位后核心数差仍 `> 1` 的分法淘汰。
+- **R3 均分差**：两队综合均分差 `≤ 10`。
+- **R4 预测胜率**：`45%–55%`（按 Elo 期望胜率公式计算，平衡分 = `100 × (1 − 2 × |胜率 − 50%|)`）。
+- **R5 不堆叠**：综合分前 2 名不同队。
+- **R6 后 2 名分开（非严格）**：综合分最低的 2 名优先不同队；满足的方案排在前面，不足时按平衡分补齐并在审计中记 `WARN`。
+
+若没有任何分法同时满足严格 R1–R5，按顺序逐级放宽：`放宽 R5（允许前 2 名同队，审计记 WARN）` → `放宽 R3 到 15` → `放宽 R4 到 40%–60%`。
+
+网页「Roll 阵容」Tab（`docs/roll_engine.js`）与命令行 `roll.py` 均对通过 R1–R5 的合格分法按平衡分做**确定性排序**（优先排满足 R6 后两名分开的方案，同分按均分差升序，不再随机抽签）：网页端展示前 3 套推荐阵容及 R1–R6 审计明细，终端 `roll.py` 输出排名第 1 的方案与全部合格池明细（旧 `--seed` / `--top` 参数仅保留命令行兼容，不再生效）。`balance.py` 则仅按 R2 核心差约束枚举并按平衡分输出前 N 套参考方案。
+
 ## AI 匹配助手
 
 Roll 出结果后，页面底部会出现「交互式匹配改进」。打开后可以：
 
 - 和 DeepSeek 流式对话，回复逐字出现
 - 助手回复按 Markdown 渲染（列表、粗体、代码块、表格），并用 DOMPurify 过滤 HTML
-- AI 提出具体阵容时调用 `display_match`，聊天中弹出对局卡片
-- 卡片上点「采用此阵容」可更新主结果区
+- AI 提出具体阵容时调用 `display_match`，聊天中弹出对局卡片（自动计算全能补位与 R1–R6 规则审计）
+- 卡片上点「采用此阵容」可更新主结果区并保留完整规则审计
 
 约束：
 
-- 只调整当前已选的 10 人，不换人
+- 只调整当前已选的 10 人，不换人；系统提示词已同步玩家定位/全能与核心率、R2 全能补位规则及 R6 后两名分开规则
 - 模型 `deepseek-flash`，通过 CloudBase 云函数 `roll-ai` 代理调用
 - DeepSeek Key 只存在云函数环境变量，网页和 git 中都看不到
-- 页面公开，任何人拿到链接都能使用；云函数有限流（每 IP 6 次/秒）和 3000 token 上限
+- 页面公开，任何人拿到链接都能使用；云函数有限流（**每 IP 每分钟 10 次**）、请求体上限 **64KB**、最多 **24 条消息**和单次回复 **3000 tokens** 上限
 
 部署 / 更新 AI 后端：
 
@@ -266,7 +308,7 @@ python deploy_ai.py
 | 网页上传 | 网页「上传录像」Tab | 分片上传 → 云端解析 → 自动生成并发布，同时更新云端 `state/` |
 
 - 网页上传过的比赛只存在云端 `state/`；本地发布前会自动把它们补回 `json/`（不覆盖本地原始文件），所以不会把线上数据覆盖丢。
-- 改了 `make_web.py` / `stats.py` 后，除了本地发布，还要执行 `python build_cloudrun.py --deploy`
+- 改了 `make_web.py` / `stats.py` / `hero_stats.py` 或 `docs/` 前端样式脚本后，除了本地发布，还要执行 `python build_cloudrun.py --deploy`
   更新云托管镜像——网页上传是用镜像里的脚本重新生成页面的，否则会发布回旧逻辑。
 - 改了 `mmr.json` / `aliases.json` / `baselines.json` / 英雄物品映射等配置也一样：本地发布后，
   云端会检测到配置哈希与镜像不一致，**拒绝网页上传发布**并提示先更新镜像。
