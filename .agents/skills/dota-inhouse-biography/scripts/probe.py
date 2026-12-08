@@ -37,7 +37,9 @@ def load_repo(repo_dir: pathlib.Path):
     players_web = {}
     if html_path.is_file():
         html_text = html_path.read_text(encoding="utf-8")
-        m = re.search(r"const PLAYERS\s*=\s*(\[.*?\]);", html_text)
+        m = re.search(r"^\s*const PLAYERS\s*=\s*(\[.*\]);\s*$", html_text, re.MULTILINE)
+        if not m:
+            m = re.search(r"const PLAYERS\s*=\s*(\[.*?\]);", html_text)
         if m:
             for p in json.loads(m.group(1)):
                 players_web[p["id"]] = p
@@ -63,15 +65,28 @@ def load_repo(repo_dir: pathlib.Path):
         for p in m.get("players", []):
             id_name[p["id"]] = p.get("name", p["id"])
 
+    def _parse_int(val):
+        if val is None or isinstance(val, bool):
+            return None
+        try:
+            return int(val)
+        except (ValueError, TypeError):
+            return None
+
     p_mmr = {}
     p_bal = {}
     for pid, name in id_name.items():
-        if pid in players_web and players_web[pid].get("mmr") is not None:
-            p_mmr[pid] = int(players_web[pid]["mmr"])
+        web_p = players_web.get(pid, {})
+        web_mmr = _parse_int(web_p.get("mmrNum"))
+        if web_mmr is None:
+            web_mmr = _parse_int(web_p.get("mmr"))
+        if web_mmr is not None:
+            p_mmr[pid] = web_mmr
         else:
-            p_mmr[pid] = int(mmr_file.get(name, 2000))
-        if pid in players_web and "modes" in players_web[pid]:
-            p_bal[pid] = float(players_web[pid]["modes"]["balanced"]["rating"])
+            file_mmr = _parse_int(mmr_file.get(name))
+            p_mmr[pid] = file_mmr if file_mmr is not None else 2000
+        if "modes" in web_p and "balanced" in web_p["modes"]:
+            p_bal[pid] = float(web_p["modes"]["balanced"]["rating"])
         else:
             p_bal[pid] = 1000.0 + (p_mmr[pid] - 3000.0) / 15.0
 
@@ -142,47 +157,94 @@ def norm_cdf(z: float) -> float:
     return 0.5 * (1.0 + math.erf(z / math.sqrt(2.0)))
 
 
-def fit_bt_unpenalized_target(data, target_pid: str, lam_other: float = 1.20, S: float = 64.0):
+def _sigmoid(x: float) -> float:
+    x = max(-40.0, min(40.0, x))
+    return 1.0 / (1.0 + math.exp(-x))
+
+
+def _fit_bt_target(data, target_pid: str, lam_target: float, prior_r_target: float, lam_other: float = 1.20, S: float = 64.0):
     pids = sorted(data["id_name"].keys())
     p_prior = {pid: 1000.0 + (data["p_mmr"][pid] - 3000.0) / 15.0 for pid in pids}
+    p_prior[target_pid] = prior_r_target
     r = dict(p_prior)
     hess = {}
     for _ in range(100):
         grad = {
-            pid: -(0.0 if pid == target_pid else lam_other) * (r[pid] - p_prior[pid])
+            pid: -(lam_target if pid == target_pid else lam_other) * (r[pid] - p_prior[pid])
             for pid in pids
         }
-        hess = {pid: (0.0 if pid == target_pid else lam_other) for pid in pids}
+        hess = {pid: (lam_target if pid == target_pid else lam_other) for pid in pids}
         for match in data["matches"]:
             w = match.get("winner")
             if w not in ("radiant", "dire"):
                 continue
             rad = [p["id"] for p in match["players"] if p["team"] == "radiant"]
             dire = [p["id"] for p in match["players"] if p["team"] == "dire"]
-            diff = sum(r[x] for x in rad) / 5.0 - sum(r[x] for x in dire) / 5.0
-            prob = 1.0 / (1.0 + math.exp(-diff / S))
+            if not rad or not dire:
+                continue
+            n_rad = float(len(rad))
+            n_dire = float(len(dire))
+            diff = sum(r[x] for x in rad) / n_rad - sum(r[x] for x in dire) / n_dire
+            prob = _sigmoid(diff / S)
             y = 1.0 if w == "radiant" else 0.0
-            g_step = (y - prob) / (5.0 * S)
-            h_step = prob * (1.0 - prob) / (25.0 * S * S)
+            g_rad = (y - prob) / (n_rad * S)
+            g_dire = (y - prob) / (n_dire * S)
+            h_rad = prob * (1.0 - prob) / (n_rad * n_rad * S * S)
+            h_dire = prob * (1.0 - prob) / (n_dire * n_dire * S * S)
             for x in rad:
-                grad[x] += g_step
-                hess[x] += h_step
+                grad[x] += g_rad
+                hess[x] += h_rad
             for x in dire:
-                grad[x] -= g_step
-                hess[x] += h_step
+                grad[x] -= g_dire
+                hess[x] += h_dire
         max_upd = 0.0
         for pid in pids:
-            if hess[pid] <= 0:
+            if hess[pid] <= 1e-12:
                 continue
             upd = grad[pid] / hess[pid]
+            if upd > 100.0:
+                upd = 100.0
+            elif upd < -100.0:
+                upd = -100.0
             r[pid] += upd
             max_upd = max(max_upd, abs(upd))
         if max_upd < 1e-6:
             break
-    se_r = 1.0 / math.sqrt(hess[target_pid]) if hess.get(target_pid, 0) > 0 else 999.0
-    lik_mmr = 3000.0 + (r[target_pid] - 1000.0) * 15.0
-    lik_se = se_r * 15.0
-    return r[target_pid], se_r, lik_mmr, lik_se
+    h_t = hess.get(target_pid, 0.0)
+    se_r = 1.0 / math.sqrt(h_t) if h_t > 1e-12 else 999.0
+    mmr_est = 3000.0 + (r[target_pid] - 1000.0) * 15.0
+    mmr_se = se_r * 15.0
+    return r[target_pid], se_r, mmr_est, mmr_se
+
+
+def fit_bt_unpenalized_target(data, target_pid: str, lam_other: float = 1.20, S: float = 64.0):
+    wins, known = 0, 0
+    for match in data["matches"]:
+        w = match.get("winner")
+        if w not in ("radiant", "dire"):
+            continue
+        for p in match["players"]:
+            if p["id"] == target_pid:
+                known += 1
+                if p["team"] == w:
+                    wins += 1
+                break
+    # Complete separation (all wins, all losses, or zero known games): unpenalized MLE is unbounded
+    if known == 0 or wins == 0 or wins == known:
+        return None, None, None, None
+    prior_r = 1000.0 + (data["p_mmr"][target_pid] - 3000.0) / 15.0
+    bt_r, se_r, lik_mmr, lik_se = _fit_bt_target(data, target_pid, 0.0, prior_r, lam_other=lam_other, S=S)
+    if abs(bt_r - prior_r) > 400.0 or se_r >= 500.0:
+        return None, None, None, None
+    return bt_r, se_r, lik_mmr, lik_se
+
+
+def fit_bt_bayesian_target(data, target_pid: str, prior_mmr: float, prior_sd: float, lam_other: float = 1.20, S: float = 64.0):
+    prior_r = 1000.0 + (prior_mmr - 3000.0) / 15.0
+    prior_sd_r = prior_sd / 15.0
+    lam_target = 1.0 / (prior_sd_r * prior_sd_r)
+    _, _, post_mmr, post_se = _fit_bt_target(data, target_pid, lam_target, prior_r, lam_other=lam_other, S=S)
+    return post_mmr, post_se
 
 
 def bayesian_shrink(prior_mmr: float, prior_sd: float, lik_mmr: float, lik_sd: float):
@@ -250,7 +312,10 @@ def cmd_overview(data, args):
         if pid in data["players_web"] and "modes" in data["players_web"][pid]:
             ih_eq = 3000 + (data["players_web"][pid]["modes"]["inhouse"]["rating"] - 1000.0) * 15.0
         _, _, lik_mmr, lik_se = fit_bt_unpenalized_target(data, pid)
-        post_m, _ = bayesian_shrink(mmr, 800.0, lik_mmr, lik_se)
+        if lik_mmr is not None and lik_se is not None:
+            post_m, _ = bayesian_shrink(mmr, 800.0, lik_mmr, lik_se)
+        else:
+            post_m, _ = fit_bt_bayesian_target(data, pid, mmr, 800.0)
         rows.append({
             "name": data["id_name"][pid], "N": n, "U": len(counts),
             "e20": e20 or 0.0, "eff": eff, "rd_eff": rd_eff, "top3": top3_pct,
@@ -295,10 +360,9 @@ def cmd_peers(data, args):
                 if p.get(k) is not None:
                     metrics[pid][k].append(p[k])
 
-    valid = [pid for pid, (_, n) in gw.items() if n >= min_g]
-    valid.sort(key=lambda pid: -(sum(metrics[pid]["score"]) / len(metrics[pid]["score"])))
-
     avg = lambda pid, k: (sum(metrics[pid][k]) / len(metrics[pid][k])) if metrics[pid][k] else 0.0
+    valid = [pid for pid, (_, n) in gw.items() if n >= min_g]
+    valid.sort(key=lambda pid: -avg(pid, "score"))
     if role_want == "core":
         print(f"=== Core Peer Comparison (n >= {min_g}) ===")
         print(f"{'Name':<16} {'N':>3} {'WR':>6} {'K/D/A':>14} {'GPM':>4} {'LH/DN':>9} {'HD':>6} {'TD':>5} {'Score':>5}")
@@ -335,12 +399,13 @@ def cmd_player(data, args):
     with_peer = defaultdict(lambda: [0, 0])
     vs_peer = defaultdict(lambda: [0, 0])
     core_gw, sup_gw = [0, 0], [0, 0]
+    core_total = 0
     core_sc, sup_sc = [], []
     rd_gw, sd_gw = [0, 0], [0, 0]
     rd_sc, sd_sc = [], []
     deb_gw, rep_gw = [0, 0], [0, 0]
     deb_sc, rep_sc = [], []
-    hero_cnt = defaultdict(lambda: [0, 0, []])
+    hero_cnt = defaultdict(lambda: [0, 0, 0, []])
     rd_heroes = Counter()
     prior = Counter()
     items_cnt = Counter()
@@ -358,8 +423,8 @@ def cmd_player(data, args):
         ranks = team_lh_ranks(ps)
         lh_rank = ranks[pid]
         is_core = lh_rank <= 3
-        won = 1 if (w in ("radiant", "dire") and row["team"] == w) else 0
         known = w in ("radiant", "dire")
+        won = 1 if (known and row["team"] == w) else 0
 
         tm_m, opp_m = [], []
         for p in ps:
@@ -385,8 +450,9 @@ def cmd_player(data, args):
         hero_cnt[h][0] += 1
         if known:
             hero_cnt[h][1] += won
+            hero_cnt[h][2] += 1
         if sc is not None:
-            hero_cnt[h][2].append(sc)
+            hero_cnt[h][3].append(sc)
         if mode == "随机征召":
             rd_heroes[h] += 1
             if known:
@@ -402,18 +468,20 @@ def cmd_player(data, args):
                 sd_sc.append(sc)
 
         if is_core:
+            core_total += 1
             if known:
                 core_gw[0] += won
                 core_gw[1] += 1
             if sc is not None:
                 core_sc.append(sc)
-            # Detect likely support misclassified as core #3 due to late-game last hits
+            # Detect likely support misclassified as core due to late-game last hits
             obs = row.get("obs_wards") or 0
             sen = row.get("sen_wards") or 0
             sup_s = row.get("support_score") or 0
             if (obs + sen >= 12) or (sup_s >= 75):
+                res_lbl = ("胜" if won else "负") if known else "未知"
                 suspected_fake_cores.append(
-                    f"{m['id']}({row.get('hero_zh', h)}, {'胜' if won else '负'}, score={sc}, wards={obs}/{sen}, sup_sc={sup_s})"
+                    f"{m['id']}({row.get('hero_zh', h)}, 核心#{lh_rank}, {res_lbl}, score={sc}, wards={obs}/{sen}, sup_sc={sup_s})"
                 )
         else:
             if known:
@@ -446,7 +514,8 @@ def cmd_player(data, args):
 
         game_rows.append({
             "date": m["date"], "id": m["id"], "mode": mode, "dur": m["duration"] // 60,
-            "hero": row.get("hero_zh", h), "won": "胜" if won else "负",
+            "hero": row.get("hero_zh", h), "known": known,
+            "won": ("胜" if won else "负") if known else "未知",
             "is_core": is_core,
             "role": f"{'核心' if is_core else '酱油'}#{lh_rank}",
             "tm_mmr": sum(tm_m) / len(tm_m) if tm_m else 0.0,
@@ -456,12 +525,16 @@ def cmd_player(data, args):
             "hd": row["hero_damage"], "td": row["tower_damage"],
             "heal": row["healing"], "stun": row["stuns"] or 0.0,
             "wards": f"{row.get('obs_wards',0)}/{row.get('sen_wards',0)}/{row.get('wards_destroyed',0)}",
-            "score": sc if sc is not None else -1.0,
+            "score": sc,
             "titles": tlist + row.get("tags", []),
             "items": [it["zh"] for it in row.get("items", [])],
         })
 
     n_games = len(game_rows)
+    if n_games == 0:
+        print(f"================ {name} ({pid[:10]}) ================")
+        print("No games found.")
+        return
     counts = [v[0] for v in hero_cnt.values()]
     eff = effective_heroes(counts)
     rd_eff = effective_heroes(list(rd_heroes.values()))
@@ -471,13 +544,19 @@ def cmd_player(data, args):
     tot_w = core_gw[0] + sup_gw[0]
     tot_n = core_gw[1] + sup_gw[1]
     all_sc = core_sc + sup_sc
+    avg_sc_str = f"{sum(all_sc)/len(all_sc):.2f}" if all_sc else "N/A"
+    wr_str = f"{tot_w/tot_n:.1%}" if tot_n else "N/A"
 
     print(f"================ {name} ({pid[:10]}) ================")
     if n_games < 10:
         print(f"[INSUFFICIENT_SAMPLE] Games={n_games} (< 10): leave content, biography, and calibrated_mmr as null.")
-    print(f"Games: {n_games} | Record: {tot_w}W-{tot_n-tot_w}L ({tot_w/tot_n:.1%}) | AvgScore: {sum(all_sc)/len(all_sc):.2f} | Registered MMR: {mmr}")
-    print(f"Teammate Avg MMR: {sum(tm_mmrs)/len(tm_mmrs):.1f} vs Opponent Avg MMR: {sum(opp_mmrs)/len(opp_mmrs):.1f} (diff {sum(tm_mmrs)/len(tm_mmrs)-sum(opp_mmrs)/len(opp_mmrs):+.1f})")
-    print(f"Teammate BalRtg : {sum(tm_bal)/len(tm_bal):.1f} vs Opponent BalRtg : {sum(opp_bal)/len(opp_bal):.1f}")
+    print(f"Games: {n_games} | Record: {tot_w}W-{tot_n-tot_w}L ({wr_str}) | AvgScore: {avg_sc_str} | Registered MMR: {mmr}")
+    if tm_mmrs and opp_mmrs:
+        tm_avg = sum(tm_mmrs) / len(tm_mmrs)
+        opp_avg = sum(opp_mmrs) / len(opp_mmrs)
+        print(f"Teammate Avg MMR: {tm_avg:.1f} vs Opponent Avg MMR: {opp_avg:.1f} (diff {tm_avg-opp_avg:+.1f})")
+    if tm_bal and opp_bal:
+        print(f"Teammate BalRtg : {sum(tm_bal)/len(tm_bal):.1f} vs Opponent BalRtg : {sum(opp_bal)/len(opp_bal):.1f}")
 
     if "modes" in web:
         print("\n[balance.py Models from docs/index.html]")
@@ -487,13 +566,19 @@ def cmd_player(data, args):
 
     bt_r, se_r, lik_mmr, lik_se = fit_bt_unpenalized_target(data, pid)
     print("\n[Unpenalized 5v5 BT & Bayesian Shrinkage]")
-    print(f"  Pure-BT Likelihood (no prior): BT={bt_r:.1f}±{se_r:.1f} -> {lik_mmr:.0f} ± {lik_se:.0f} MMR | P(>{mmr})={1-norm_cdf((mmr-lik_mmr)/lik_se):.1%}")
+    if lik_mmr is not None and lik_se is not None:
+        print(f"  Pure-BT Likelihood (no prior): BT={bt_r:.1f}±{se_r:.1f} -> {lik_mmr:.0f} ± {lik_se:.0f} MMR | P(>{mmr})={1-norm_cdf((mmr-lik_mmr)/lik_se):.1%}")
+    else:
+        print(f"  Pure-BT Likelihood (no prior): unbounded (complete separation: {tot_w}W-{tot_n-tot_w}L)")
     for sd in [600.0, 800.0, 1000.0]:
-        pm, ps = bayesian_shrink(mmr, sd, lik_mmr, lik_se)
+        if lik_mmr is not None and lik_se is not None:
+            pm, ps = bayesian_shrink(mmr, sd, lik_mmr, lik_se)
+        else:
+            pm, ps = fit_bt_bayesian_target(data, pid, mmr, sd)
         print(f"  Prior N({mmr}, {sd:.0f}^2) -> Post={pm:.0f} ± {ps:.0f} MMR | P(>{mmr})={1-norm_cdf((mmr-pm)/ps):.1%}")
 
     # Recent / Incremental window analysis
-    recent_k = getattr(args, "recent", 10) or 10
+    recent_k = max(1, getattr(args, "recent", 10) or 10)
     since_match = getattr(args, "since_match", None)
     inc_rows = None
     if since_match:
@@ -523,22 +608,27 @@ def cmd_player(data, args):
         if dn < 4:
             print(f"  [SKIP_INCREMENTAL_UPDATE] New games since {since_match}: {dn} (< 4) -> recommend skipping update.")
         else:
-            iw = sum(1 for g in inc_rows if g["won"] == "胜")
-            isc = [g["score"] for g in inc_rows if g["score"] >= 0]
-            print(f"  Incremental since {since_match}: +{dn} games | WR={iw}/{dn} ({iw/dn:.1%}) | AvgScore={sum(isc)/len(isc):.2f}")
-    rw_wins = sum(1 for g in rec_rows if g["won"] == "胜")
-    rw_scores = [g["score"] for g in rec_rows if g["score"] >= 0]
+            inc_known = [g for g in inc_rows if g["known"]]
+            iw = sum(1 for g in inc_known if g["won"] == "胜")
+            isc = [g["score"] for g in inc_rows if g["score"] is not None]
+            iwr_str = f"{iw}/{len(inc_known)} ({iw/len(inc_known):.1%})" if inc_known else "N/A"
+            isc_str = f"{sum(isc)/len(isc):.2f}" if isc else "N/A"
+            print(f"  Incremental since {since_match}: +{dn} games | WR={iwr_str} | AvgScore={isc_str}")
+    rec_known = [g for g in rec_rows if g["known"]]
+    rw_wins = sum(1 for g in rec_known if g["won"] == "胜")
+    rw_losses = len(rec_known) - rw_wins
+    rw_scores = [g["score"] for g in rec_rows if g["score"] is not None]
     rw_heroes = Counter(g["hero"] for g in rec_rows)
     rw_titles = Counter(t for g in rec_rows for t in g["titles"])
     rw_tm = sum(g["tm_mmr"] for g in rec_rows) / len(rec_rows) if rec_rows else 0.0
     rw_opp = sum(g["opp_mmr"] for g in rec_rows) / len(rec_rows) if rec_rows else 0.0
     rw_core_pct = sum(1 for g in rec_rows if g["is_core"]) / len(rec_rows) * 100.0 if rec_rows else 0.0
-    all_core_pct = core_gw[1] / n_games * 100.0 if n_games else 0.0
+    all_core_pct = core_total / n_games * 100.0 if n_games else 0.0
     all_wr = tot_w / tot_n if tot_n else 0.0
     all_sc_avg = sum(all_sc) / len(all_sc) if all_sc else 0.0
-    rec_wr = rw_wins / len(rec_rows) if rec_rows else 0.0
+    rec_wr = rw_wins / len(rec_known) if rec_known else 0.0
     rec_sc = sum(rw_scores) / len(rw_scores) if rw_scores else 0.0
-    print(f"  Latest {len(rec_rows)} games: {rw_wins}W-{len(rec_rows)-rw_wins}L ({rec_wr:.1%}, vs all {rec_wr-all_wr:+.1%}) | AvgScore={rec_sc:.2f} (vs all {rec_sc-all_sc_avg:+.2f})")
+    print(f"  Latest {len(rec_rows)} games: {rw_wins}W-{rw_losses}L ({rec_wr:.1%}, vs all {rec_wr-all_wr:+.1%}) | AvgScore={rec_sc:.2f} (vs all {rec_sc-all_sc_avg:+.2f})")
     print(f"  Recent Context: Teammate MMR {rw_tm:.0f} vs Opponent MMR {rw_opp:.0f} (diff {rw_tm-rw_opp:+.0f}) | Core% {rw_core_pct:.0f}% (vs all {all_core_pct:.0f}%)")
     print("  Recent Heroes :", ", ".join(f"{h}({c})" for h, c in rw_heroes.most_common(6)))
     if rw_titles:
@@ -547,30 +637,33 @@ def cmd_player(data, args):
     detail_label = f"Incremental {len(detail_rows)} matches" if (inc_rows is not None and len(inc_rows) >= 4) else f"Latest {len(detail_rows)} matches"
     print(f"  [{detail_label} (oldest -> newest)]")
     for g in detail_rows:
-        print(f"    [{g['date']}] {g['id']} {g['mode']} | {g['hero']} ({g['won']}, {g['role']}) | KDA={g['kda']} GPM={g['gpm']} HD={g['hd']} Wards={g['wards']} | Sc={g['score']} | {g['titles']}")
+        sc_disp = g["score"] if g["score"] is not None else "N/A"
+        print(f"    [{g['date']}] {g['id']} {g['mode']} | {g['hero']} ({g['won']}, {g['role']}) | KDA={g['kda']} GPM={g['gpm']} HD={g['hd']} Wards={g['wards']} | Sc={sc_disp} | {g['titles']}")
 
+    fmt_sc = lambda xs: f"{sum(xs)/len(xs):.2f}" if xs else "N/A"
     print("\n[Role / Mode / Familiarity Split]")
     if core_gw[1]:
-        print(f"  Core   : {core_gw[0]}/{core_gw[1]} ({core_gw[0]/core_gw[1]:.1%}), avg_sc={sum(core_sc)/len(core_sc):.2f}")
+        print(f"  Core   : {core_gw[0]}/{core_gw[1]} ({core_gw[0]/core_gw[1]:.1%}), avg_sc={fmt_sc(core_sc)}")
     if sup_gw[1]:
-        print(f"  Support: {sup_gw[0]}/{sup_gw[1]} ({sup_gw[0]/sup_gw[1]:.1%}), avg_sc={sum(sup_sc)/len(sup_sc):.2f}")
+        print(f"  Support: {sup_gw[0]}/{sup_gw[1]} ({sup_gw[0]/sup_gw[1]:.1%}), avg_sc={fmt_sc(sup_sc)}")
     if suspected_fake_cores:
-        print(f"  *Suspected support-as-core#3 ({len(suspected_fake_cores)}): {', '.join(suspected_fake_cores)}")
+        print(f"  *Suspected support-as-core ({len(suspected_fake_cores)}): {', '.join(suspected_fake_cores)}")
     if rd_gw[1]:
-        print(f"  Random Draft : {rd_gw[0]}/{rd_gw[1]} ({rd_gw[0]/rd_gw[1]:.1%}), avg_sc={sum(rd_sc)/len(rd_sc):.2f}")
+        print(f"  Random Draft : {rd_gw[0]}/{rd_gw[1]} ({rd_gw[0]/rd_gw[1]:.1%}), avg_sc={fmt_sc(rd_sc)}")
     if sd_gw[1]:
-        print(f"  Single Draft : {sd_gw[0]}/{sd_gw[1]} ({sd_gw[0]/sd_gw[1]:.1%}), avg_sc={sum(sd_sc)/len(sd_sc):.2f}")
+        print(f"  Single Draft : {sd_gw[0]}/{sd_gw[1]} ({sd_gw[0]/sd_gw[1]:.1%}), avg_sc={fmt_sc(sd_sc)}")
     if deb_gw[1]:
-        print(f"  Debut (0)    : {deb_gw[0]}/{deb_gw[1]} ({deb_gw[0]/deb_gw[1]:.1%}), avg_sc={sum(deb_sc)/len(deb_sc):.2f}")
+        print(f"  Debut (0)    : {deb_gw[0]}/{deb_gw[1]} ({deb_gw[0]/deb_gw[1]:.1%}), avg_sc={fmt_sc(deb_sc)}")
     if rep_gw[1]:
-        print(f"  Repeat (>=1) : {rep_gw[0]}/{rep_gw[1]} ({rep_gw[0]/rep_gw[1]:.1%}), avg_sc={sum(rep_sc)/len(rep_sc):.2f}")
+        print(f"  Repeat (>=1) : {rep_gw[0]}/{rep_gw[1]} ({rep_gw[0]/rep_gw[1]:.1%}), avg_sc={fmt_sc(rep_sc)}")
 
     print("\n[Hero Pool & Diversity]")
     e20_s = f"{e20:.2f}" if e20 is not None else "N/A"
     print(f"  Unique={len(counts)}/{n_games} | E20={e20_s} | EffU={eff:.2f} | RD_EffU={rd_eff:.2f} | Top1={top1_pct:.1f}% | Top3={top3_pct:.1f}%")
-    for h, (g, w, scs) in sorted(hero_cnt.items(), key=lambda x: (-x[1][0], -x[1][1]))[:8]:
+    for h, (g, w, kn, scs) in sorted(hero_cnt.items(), key=lambda x: (-x[1][0], -x[1][1]))[:8]:
         avg_s = sum(scs) / len(scs) if scs else 0.0
-        print(f"  {data['hero_zh'].get(h, h)} ({h}): {g}场 {w}胜 ({w/g:.1%}), avg_sc={avg_s:.2f}")
+        h_wr = f"{w/kn:.1%}" if kn else "N/A"
+        print(f"  {data['hero_zh'].get(h, h)} ({h}): {g}场 {w}胜 ({h_wr}), avg_sc={avg_s:.2f}")
 
     print("\n[Titles / Tags / Top Items]")
     print(f"  Titles: {dict(titles_cnt)}")
@@ -590,12 +683,13 @@ def cmd_player(data, args):
         print("  Best vs opps   :", ", ".join(f"{nm} {w}/{n}({r:.0%})" for r, w, n, nm in opps[:3]))
         print("  Worst vs opps  :", ", ".join(f"{nm} {w}/{n}({r:.0%})" for r, w, n, nm in opps[-3:]))
 
+    scored_rows = [g for g in game_rows if g["score"] is not None]
     print("\n[Top 5 Highest Score Matches]")
-    for g in sorted(game_rows, key=lambda x: -x["score"])[:5]:
+    for g in sorted(scored_rows, key=lambda x: -x["score"])[:5]:
         print(f"  [{g['date']}] {g['id']} {g['mode']} {g['dur']}m | {g['hero']} ({g['won']}, {g['role']}) | KDA={g['kda']} GPM={g['gpm']} HD={g['hd']} TD={g['td']} Heal={g['heal']} Stun={g['stun']:.1f}s Wards={g['wards']} | Sc={g['score']} | {g['titles']}")
 
     print("\n[Bottom 5 Lowest Score Matches]")
-    for g in sorted(game_rows, key=lambda x: x["score"])[:5]:
+    for g in sorted(scored_rows, key=lambda x: x["score"])[:5]:
         print(f"  [{g['date']}] {g['id']} {g['mode']} {g['dur']}m | {g['hero']} ({g['won']}, {g['role']}) | KDA={g['kda']} GPM={g['gpm']} HD={g['hd']} TD={g['td']} Heal={g['heal']} Stun={g['stun']:.1f}s Wards={g['wards']} | Sc={g['score']} | {g['titles']}")
 
 
@@ -623,7 +717,8 @@ def cmd_matches(data, args):
         if hero_filter and not (h_key in hero_filter or h_zh.lower() in hero_filter):
             continue
 
-        won = "胜" if m.get("winner") == row["team"] else "负"
+        w = m.get("winner")
+        won = ("胜" if w == row["team"] else "负") if w in ("radiant", "dire") else "未知"
         tlist = ([row["title"]] if row.get("title") else []) + [t["name"] for t in row.get("titles", [])] + row.get("tags", [])
         items = ", ".join(it["zh"] for it in row.get("items", []))
         mates = ", ".join(f"{p['name']}({p.get('hero_zh', p['hero'])})" for p in ps if p["team"] == row["team"] and p["id"] != pid)
