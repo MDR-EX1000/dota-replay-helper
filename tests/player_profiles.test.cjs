@@ -85,3 +85,21 @@ test('equipment uses up to six validated online icons',()=>{
   const html=profiles.itemIcons({items:Array.from({length:8},()=>({zh:'闪烁匕首',image:'https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/items/blink.png'}))});
   assert.equal((html.match(/data-item-image/g)||[]).length,6);
 });
+test('renderMarkdown escapes HTML and renders headings, lists, and tables safely',()=>{
+  const md=[
+    '## 总评 <script>alert(1)</script>',
+    '- **K2** 拿了 `SVP`',
+    '',
+    '| 指标 | 数值 |',
+    '| :--- | :---: |',
+    '| 胜率 | 35.4% |'
+  ].join('\n');
+  const html=profiles.renderMarkdown(md);
+  assert.equal(html.includes('<script>'),false);
+  assert.equal(html.includes('&lt;script&gt;'),true);
+  assert.equal(html.includes('<h4>'),true);
+  assert.equal(html.includes('<strong>K2</strong>'),true);
+  assert.equal(html.includes('<code>SVP</code>'),true);
+  assert.equal(html.includes('<table class="rp-table rp-md-table">'),true);
+  assert.equal(html.includes('<td>35.4%</td>'),true);
+});

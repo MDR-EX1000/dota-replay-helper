@@ -152,6 +152,7 @@ TEMPLATE = r"""<!DOCTYPE html>
 </nav>
 
 <section id="pane-stats" class="pane active">
+  <div class="bio-spotlight" id="bioSpotlight"></div>
   <h2>玩家数据汇总（默认按胜率降序，点击表头切换排序；悬停综合分查看三版本拆解）</h2>
   <div class="mode-bar" id="statsModeBar"></div>
   <div class="stats-kpis" id="statsKpis"></div>
@@ -192,6 +193,39 @@ TEMPLATE = r"""<!DOCTYPE html>
 </section>
 
 <section id="pane-profile" class="pane"><div id="profileRoot"></div></section>
+
+<section id="pane-bio" class="pane">
+  <div id="bioList">
+    <div class="bio-wall-head">
+      <div>
+        <div class="bio-wall-eyebrow">INHOUSE CHRONICLES · 群友列传</div>
+        <h2>对黑人物志</h2>
+        <p class="bio-wall-sub" id="bioWallSub">满 10 场解锁专属传记、群友外号与内战校准 MMR，点击卡片进入独立人物志详情页</p>
+      </div>
+    </div>
+    <div class="stats-toolbar bio-toolbar">
+      <div class="search-box">
+        <input id="bioSearch" type="search" placeholder="搜索玩家、外号标签、标题或名场面…" autocomplete="off" aria-label="搜索人物传记">
+      </div>
+      <div class="bio-toolbar-right">
+        <div class="role-pills" id="bioRoleFilters" role="group" aria-label="传记定位筛选">
+          <button type="button" class="role-pill active" data-role="all">全部</button>
+          <button type="button" class="role-pill" data-role="核心">核心</button>
+          <button type="button" class="role-pill" data-role="全能">全能</button>
+          <button type="button" class="role-pill" data-role="酱油">酱油</button>
+        </div>
+        <select id="bioSort" class="bio-sort" aria-label="传记排序方式">
+          <option value="calMmr">按校准 MMR</option>
+          <option value="delta">按涨跌幅度</option>
+          <option value="winRate">按胜率</option>
+          <option value="games">按场次</option>
+        </select>
+      </div>
+    </div>
+    <div id="bioGrid" class="bio-wall"></div>
+  </div>
+  <div id="bioDetail" hidden></div>
+</section>
 
 <section id="pane-match" class="pane">
   <div class="m-layout">
@@ -365,6 +399,7 @@ TEMPLATE = r"""<!DOCTYPE html>
 </aside>
 
 <script src="data/matches.js?v=__DATA_VER__"></script>
+<script src="data/biographies.js?v=__BIO_VER__"></script>
 <script src="player_profiles.js?v=__PROFILE_VER__"></script>
 <script src="roll_engine.js?v=__APP_VER__"></script>
 <script>
@@ -372,6 +407,8 @@ const PLAYERS = __DATA__;
 const HERO_STATS = __HEROES__;
 const MATCH_COUNT = __MATCHES__;
 const MATCHES = (window.MATCH_DATA && window.MATCH_DATA.matches) || [];
+const BIOGRAPHIES = Array.isArray(window.BIOGRAPHIES_DATA) ? window.BIOGRAPHIES_DATA : [];
+const BIO_BG_MAP = (window.BIO_BG_MAP && typeof window.BIO_BG_MAP === "object") ? window.BIO_BG_MAP : {};
 const AI_ENDPOINT = __AI_ENDPOINT__;
 const UPLOAD_ENDPOINT = __UPLOAD_ENDPOINT__;
 const UPLOAD_HINT = __UPLOAD_HINT__;
@@ -402,14 +439,48 @@ def load_hero_stats(data_path):
     return hero_stats.summarize(data.get("matches") or [])
 
 
+def build_biographies_js(src_json_path, dst_js_path, bg_dir=None):
+    """将静态 biographies.json 与 docs/assets/bio-bg/*.webp 同步打包为兼容 file:// 的 biographies.js。"""
+    items = []
+    if os.path.isfile(src_json_path):
+        try:
+            with open(src_json_path, encoding="utf-8") as fp:
+                loaded = json.load(fp)
+            if isinstance(loaded, list):
+                items = loaded
+        except (OSError, json.JSONDecodeError):
+            items = []
+    bg_map = {}
+    max_mtime = os.path.getmtime(src_json_path) if os.path.isfile(src_json_path) else 0
+    if bg_dir and os.path.isdir(bg_dir):
+        for fname in sorted(os.listdir(bg_dir)):
+            if not fname.endswith(".webp"):
+                continue
+            pid = fname[:-5]
+            fpath = os.path.join(bg_dir, fname)
+            if os.path.isfile(fpath):
+                mt = os.path.getmtime(fpath)
+                if mt > max_mtime:
+                    max_mtime = mt
+                bg_map[pid] = f"assets/bio-bg/{fname}?v={int(mt)}"
+    os.makedirs(os.path.dirname(dst_js_path), exist_ok=True)
+    with open(dst_js_path, "w", encoding="utf-8") as fp:
+        fp.write("window.BIOGRAPHIES_DATA = " + script_json(items) + ";\n")
+        fp.write("window.BIO_BG_MAP = " + script_json(bg_map) + ";\n")
+    if max_mtime > 0:
+        return str(int(max_mtime))
+    return str(int(os.path.getmtime(dst_js_path))) if os.path.isfile(dst_js_path) else "0"
+
+
 def render_page(players, match_count, ai_endpoint, upload_endpoint, upload_hint, data_ver, updated_at=None,
-                hero_data=None):
+                hero_data=None, bio_ver="0"):
     values = {
         "__DATA__": script_json(players), "__MATCHES__": str(match_count),
         "__HEROES__": script_json(hero_data if hero_data is not None else {"total": 0, "heroes": []}),
         "__TIME__": updated_at or datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M"),
         "__AI_ENDPOINT__": script_json(ai_endpoint), "__UPLOAD_ENDPOINT__": script_json(upload_endpoint),
         "__UPLOAD_HINT__": script_json(upload_hint), "__DATA_VER__": str(data_ver),
+        "__BIO_VER__": str(bio_ver),
         "__PROFILE_VER__": _asset_ver(PROFILE_ASSETS),
         "__APP_VER__": _asset_ver(APP_ASSETS),
     }
@@ -454,12 +525,18 @@ def main():
         upload_hint = "本地预览：云端上传和 AI 接口已关闭。"
     data_path = os.path.join(output_dir, "data", "matches.js")
     data_ver = str(int(os.path.getmtime(data_path))) if os.path.isfile(data_path) else "0"
+    bio_json_path = os.path.join(DOCS_DIR, "data", "biographies.json")
+    bio_bg_dir = os.path.join(DOCS_DIR, "assets", "bio-bg")
+    bio_js_path = os.path.join(output_dir, "data", "biographies.js")
+    bio_ver = build_biographies_js(bio_json_path, bio_js_path, bg_dir=bio_bg_dir)
 
     html = render_page(players, match_count, ai_endpoint, upload_endpoint, upload_hint, data_ver,
-                       hero_data=load_hero_stats(data_path))
+                       hero_data=load_hero_stats(data_path), bio_ver=bio_ver)
     os.makedirs(output_dir, exist_ok=True)
     if output_dir != os.path.abspath(DOCS_DIR):
         shutil.copytree(os.path.join(DOCS_DIR, "vendor"), os.path.join(output_dir, "vendor"), dirs_exist_ok=True)
+        if os.path.isdir(os.path.join(DOCS_DIR, "assets")):
+            shutil.copytree(os.path.join(DOCS_DIR, "assets"), os.path.join(output_dir, "assets"), dirs_exist_ok=True)
         for name in (*PROFILE_ASSETS, *APP_ASSETS):
             shutil.copy2(os.path.join(DOCS_DIR, name), os.path.join(output_dir, name))
     out = os.path.join(output_dir, "index.html")

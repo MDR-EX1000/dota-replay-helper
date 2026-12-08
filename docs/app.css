@@ -1040,3 +1040,538 @@ button.ghost:hover { border-color:var(--line-strong); color:var(--text); }
 @media (max-width:520px) {
   .upload-field > input { max-width:none; }
 }
+
+/* Calibrated MMR column in Stats table */
+.cal-mmr-link {
+  color:var(--gold);
+  font-weight:700;
+  text-decoration:none;
+  font-variant-numeric:tabular-nums;
+  padding:2px 7px;
+  border-radius:6px;
+  background:rgba(234,185,101,.1);
+  border:1px solid rgba(234,185,101,.26);
+  transition:background .15s, border-color .15s, color .15s;
+}
+.cal-mmr-link:hover {
+  background:rgba(234,185,101,.22);
+  border-color:rgba(234,185,101,.55);
+  color:#f7d288;
+}
+.cal-mmr-empty { color:var(--muted); }
+
+/* Dedicated 对黑人物志 Hall Wall */
+.bio-wall-eyebrow {
+  color:var(--gold);
+  font-size:11px;
+  font-weight:700;
+  letter-spacing:1.4px;
+  text-transform:uppercase;
+  margin-bottom:4px;
+}
+.bio-wall-head { display:flex; align-items:flex-end; justify-content:space-between; gap:12px; margin-bottom:14px; }
+.bio-wall-head h2 { margin:0 0 6px; }
+.bio-wall-sub { margin:0; color:var(--muted); font-size:12.5px; line-height:1.5; }
+.bio-toolbar { align-items:center; }
+.bio-toolbar-right { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.bio-sort {
+  background:var(--bg-elevated);
+  color:var(--text);
+  border:1px solid var(--line);
+  border-radius:var(--radius-sm);
+  padding:8px 11px;
+  font:inherit;
+  font-size:12.5px;
+  cursor:pointer;
+}
+.bio-sort:focus { outline:none; border-color:var(--accent); }
+
+.bio-wall {
+  display:grid;
+  grid-template-columns:repeat(2, minmax(0, 1fr));
+  gap:16px;
+}
+.bio-wall-card {
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  padding:18px 20px;
+  border-radius:var(--radius);
+  border:1px solid rgba(234,185,101,.24);
+  background:linear-gradient(155deg, rgba(35,31,24,.68) 0%, var(--panel) 42%, rgba(22,27,38,.98) 100%);
+  box-shadow:inset 0 1px 0 rgba(234,185,101,.08), var(--shadow-sm);
+  transition:transform .16s, border-color .16s, box-shadow .16s;
+}
+.bio-wall-card:hover {
+  transform:translateY(-2px);
+  border-color:rgba(234,185,101,.48);
+  box-shadow:inset 0 1px 0 rgba(234,185,101,.14), var(--shadow-md);
+}
+.bio-wall-card.locked {
+  border-color:var(--line);
+  background:var(--panel);
+  box-shadow:var(--shadow-sm);
+  opacity:.86;
+}
+.bio-wall-card.locked:hover { transform:none; border-color:var(--line-strong); }
+
+.bw-top {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  margin-bottom:14px;
+}
+.bw-person {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  min-width:0;
+  flex:1 1 auto;
+}
+.bw-person .player-avatar { width:40px; height:40px; flex:0 0 40px; font-size:15px; margin:0; }
+.bw-person-copy { min-width:0; flex:1 1 auto; }
+.bw-name { display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
+.bw-name b { font-size:14.5px; font-weight:700; color:var(--text); }
+.bw-meta { margin-top:3px; color:var(--muted); font-size:11.5px; font-variant-numeric:tabular-nums; }
+
+.bw-mmr-box {
+  flex:0 0 auto;
+  text-align:right;
+  padding:6px 10px;
+  border-radius:10px;
+  background:rgba(13,16,22,.56);
+  border:1px solid rgba(234,185,101,.28);
+  font-variant-numeric:tabular-nums;
+}
+.bw-mmr-box small { display:block; color:var(--muted); font-size:10.5px; margin-bottom:2px; }
+.bw-mmr-val { display:flex; align-items:center; justify-content:flex-end; gap:6px; }
+.bw-mmr-val strong { color:var(--gold); font-size:18px; font-weight:750; line-height:1.1; }
+.bw-lock-pill {
+  flex:0 0 auto;
+  color:var(--muted);
+  background:var(--bg-elevated);
+  border:1px solid var(--line);
+  padding:4px 10px;
+  border-radius:999px;
+  font-size:11.5px;
+  font-variant-numeric:tabular-nums;
+}
+.bw-locked-msg { margin:0; color:var(--muted); font-size:13px; line-height:1.7; }
+
+.bw-title { margin:0 0 10px; font-size:17px; font-weight:750; line-height:1.4; }
+.bw-title a { color:#f5e4bc; text-decoration:none; }
+.bw-title a:hover { color:var(--accent); }
+.bw-text { margin:0 0 16px; color:#d7dfed; font-size:13.5px; line-height:1.82; text-align:justify; flex:1 1 auto; }
+
+.bw-foot {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding-top:12px;
+  border-top:1px solid rgba(255,255,255,.06);
+  font-size:12.5px;
+}
+.bw-primary-link { color:var(--accent); text-decoration:none; font-weight:650; }
+.bw-primary-link:hover { text-decoration:underline; }
+.bw-sub-link { color:var(--muted); text-decoration:none; }
+.bw-sub-link:hover { color:var(--text); }
+
+@media (max-width:960px) {
+  .bio-wall { grid-template-columns:minmax(0, 1fr); }
+}
+/* Homepage Daily Mystery Spotlight Banner for 对黑人物志 */
+.bio-spotlight {
+  margin:0 0 18px;
+  padding:14px 18px;
+  border-radius:var(--radius-lg);
+  border:1px solid rgba(234,185,101,.34);
+  background:
+    radial-gradient(ellipse 52% 140% at 0% 0%, rgba(234,185,101,.15), transparent 65%),
+    linear-gradient(135deg, rgba(33,28,21,.92) 0%, rgba(22,27,38,.96) 60%, rgba(20,33,31,.9) 100%);
+  box-shadow:inset 0 1px 0 rgba(255,233,179,.1), var(--shadow-sm);
+}
+.bio-spotlight.revealed {
+  border-color:rgba(108,229,155,.42);
+  background:
+    radial-gradient(ellipse 52% 140% at 0% 0%, rgba(108,229,155,.12), transparent 65%),
+    linear-gradient(135deg, rgba(24,36,33,.92) 0%, rgba(22,27,38,.96) 60%, rgba(33,28,21,.9) 100%);
+}
+.bs-compact {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+}
+.bs-left { min-width:0; flex:1 1 auto; }
+.bs-meta-row {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+  margin-bottom:6px;
+}
+.bs-eyebrow {
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  color:var(--gold);
+  font-size:11.5px;
+  font-weight:700;
+  letter-spacing:.6px;
+}
+.bs-shuffle {
+  border:1px solid rgba(255,255,255,.12);
+  background:rgba(13,16,22,.52);
+  color:var(--text-2);
+  border-radius:999px;
+  padding:2px 9px;
+  font:inherit;
+  font-size:11px;
+  cursor:pointer;
+  transition:border-color .15s, color .15s, background .15s;
+}
+.bs-shuffle:hover { border-color:rgba(234,185,101,.55); color:#f9e6b8; background:rgba(234,185,101,.12); }
+.bs-clue-title {
+  margin:0 0 8px;
+  font-size:17.5px;
+  font-weight:750;
+  line-height:1.38;
+  color:#fbf0d1;
+}
+.bs-tags { display:flex; flex-wrap:wrap; gap:6px; }
+.bs-tag {
+  display:inline-flex;
+  align-items:center;
+  padding:2px 9px;
+  border-radius:999px;
+  font-size:11.5px;
+  font-weight:600;
+  color:#d7e5de;
+  background:rgba(13,16,22,.56);
+  border:1px solid rgba(234,185,101,.25);
+}
+.bs-reveal-person {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  margin-bottom:6px;
+}
+.bs-reveal-person .player-avatar { width:38px; height:38px; flex:0 0 38px; font-size:15px; margin:0; border:1.5px solid rgba(234,185,101,.55); }
+.bs-reveal-copy { min-width:0; }
+.bs-reveal-name { display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
+.bs-reveal-name b { font-size:15.5px; font-weight:750; color:var(--text); }
+.bs-reveal-mmr { color:var(--gold); font-size:11.5px; font-weight:700; padding:1px 8px; border-radius:999px; background:rgba(234,185,101,.13); border:1px solid rgba(234,185,101,.32); font-variant-numeric:tabular-nums; }
+.bs-reveal-title { margin-top:2px; color:#f6e2b3; font-size:13px; font-weight:650; }
+.bs-excerpt { margin:0; color:var(--text-2); font-size:12.5px; line-height:1.55; }
+.bs-actions {
+  flex:0 0 auto;
+  display:flex;
+  align-items:center;
+  gap:10px;
+}
+.bs-cta {
+  flex:0 0 auto;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  padding:9px 18px;
+  border:0;
+  border-radius:999px;
+  text-decoration:none;
+  font:inherit;
+  font-size:13px;
+  font-weight:700;
+  color:#1a150b;
+  background:linear-gradient(135deg, #f6d586 0%, #eab965 100%);
+  box-shadow:0 5px 16px rgba(234,185,101,.26);
+  cursor:pointer;
+  transition:transform .14s, box-shadow .14s, filter .14s;
+  white-space:nowrap;
+}
+.bs-cta:hover { transform:translateY(-1px); filter:brightness(1.06); box-shadow:0 7px 20px rgba(234,185,101,.38); }
+.bs-all-link {
+  flex:0 0 auto;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  padding:8px 13px;
+  border-radius:999px;
+  text-decoration:none;
+  font-size:12.5px;
+  font-weight:600;
+  color:var(--text-2);
+  background:rgba(13,16,22,.5);
+  border:1px solid var(--line-strong);
+  transition:border-color .15s, color .15s, background .15s;
+  white-space:nowrap;
+}
+.bs-all-link:hover { border-color:rgba(234,185,101,.5); color:#f9e6b8; background:rgba(234,185,101,.1); }
+
+/* Dedicated 对黑人物志 Detail Reader Page (#bio=<id>) */
+.bd-topbar {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  flex-wrap:wrap;
+  margin-bottom:14px;
+}
+.bd-topbar .hero-back { margin:0; }
+.bd-profile-link {
+  color:var(--muted);
+  text-decoration:none;
+  font-size:12.5px;
+  padding:6px 12px;
+  border-radius:999px;
+  border:1px solid var(--line);
+  background:var(--panel);
+  transition:color .15s, border-color .15s;
+}
+.bd-profile-link:hover { color:var(--accent); border-color:rgba(108,229,155,.4); }
+.bd-article { max-width:980px; margin:0 auto; }
+.bd-hero {
+  padding:24px 26px;
+  margin-bottom:16px;
+  border-radius:var(--radius-lg);
+  border:1px solid rgba(234,185,101,.32);
+  background:
+    radial-gradient(ellipse 55% 110% at 0% 0%, rgba(234,185,101,.14), transparent 65%),
+    linear-gradient(145deg, rgba(35,30,22,.82) 0%, var(--panel) 48%, rgba(22,27,38,.98) 100%);
+  box-shadow:inset 0 1px 0 rgba(255,234,182,.1), var(--shadow-md);
+}
+.bd-hero-top {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+  flex-wrap:wrap;
+  margin-bottom:18px;
+}
+.bd-person { display:flex; align-items:center; gap:14px; min-width:0; }
+.bd-person .player-avatar { width:62px; height:62px; flex:0 0 62px; font-size:24px; margin:0; border:2px solid rgba(234,185,101,.55); box-shadow:0 0 0 4px rgba(234,185,101,.12); }
+.bd-person-copy { min-width:0; }
+.bd-name-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:2px 0 4px; }
+.bd-name-row h2 { margin:0; font-size:22px; font-weight:750; color:var(--text); }
+.bd-mmr-panel {
+  display:flex;
+  align-items:center;
+  gap:14px;
+  padding:11px 16px;
+  border-radius:12px;
+  background:rgba(13,16,22,.62);
+  border:1px solid rgba(234,185,101,.28);
+  font-variant-numeric:tabular-nums;
+}
+.bd-mmr-panel>div { display:flex; align-items:baseline; gap:7px; }
+.bd-mmr-panel small { color:var(--muted); font-size:11px; }
+.bd-mmr-panel strong { color:var(--text); font-size:20px; font-weight:750; }
+.bd-mmr-panel strong.gold { color:var(--gold); }
+.bd-title { margin:0 0 12px; font-size:22px; font-weight:750; line-height:1.4; color:#f9e6b8; }
+.bd-lead {
+  margin:0;
+  padding:14px 16px;
+  border-radius:10px;
+  background:rgba(13,16,22,.42);
+  border-left:3px solid var(--gold);
+  color:#e2e8f5;
+  font-size:14.5px;
+  line-height:1.9;
+  text-align:justify;
+}
+.bd-analysis { padding:22px 24px; }
+.bd-pager {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  margin-top:16px;
+  flex-wrap:wrap;
+}
+.bd-page-btn {
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:10px 16px;
+  border-radius:10px;
+  text-decoration:none;
+  color:var(--text-2);
+  background:var(--panel);
+  border:1px solid var(--line);
+  font-size:13px;
+  transition:border-color .15s, color .15s, background .15s;
+}
+.bd-page-btn:hover { border-color:rgba(234,185,101,.5); color:#f9e6b8; background:var(--panel-2); }
+.bd-page-btn b { color:var(--text); }
+
+@media (max-width:760px) {
+  .bs-compact { flex-direction:column; align-items:stretch; gap:12px; }
+  .bs-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+}
+@media (max-width:640px) {
+  .bio-wall-card { padding:15px 14px; }
+  .bw-top { flex-wrap:wrap; }
+  .bw-mmr-box { width:100%; display:flex; align-items:center; justify-content:space-between; text-align:left; }
+  .bw-mmr-box small { margin-bottom:0; }
+  .bio-spotlight { padding:13px 14px; }
+  .bs-clue-title { font-size:15.5px; }
+  .bs-tags { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; padding-bottom:2px; }
+  .bs-tags::-webkit-scrollbar { display:none; }
+  .bs-tag { flex:0 0 auto; white-space:nowrap; }
+  .bs-cta,.bs-all-link { width:100%; padding:8px 10px; font-size:12.5px; }
+  .bd-hero { padding:16px; }
+  .bd-title { font-size:18px; }
+  .bd-mmr-panel { width:100%; justify-content:space-between; gap:10px; padding:10px 14px; }
+  .bd-mmr-panel>div { flex-direction:column; align-items:flex-start; gap:3px; }
+  .bd-mmr-panel small { white-space:nowrap; }
+  .bd-analysis { padding:16px 14px; }
+}
+
+/* Custom Cartoon Biography Backgrounds (Desktop right-art + Mobile top 16:9 banner) */
+.bio-wall-card.has-art { padding:0; overflow:hidden; }
+.bw-art-stage {
+  position:relative;
+  min-height:196px;
+  display:flex;
+  align-items:flex-end;
+  overflow:hidden;
+  background:#0d1016;
+  border-bottom:1px solid rgba(234,185,101,.16);
+}
+.bw-art-img {
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  object-position:right center;
+  transition:transform .35s ease;
+  pointer-events:none;
+}
+.bio-wall-card.has-art:hover .bw-art-img { transform:scale(1.03); }
+.bw-art-scrim {
+  position:absolute;
+  inset:0;
+  background:
+    linear-gradient(90deg, rgba(13,16,22,.92) 0%, rgba(13,16,22,.78) 44%, rgba(13,16,22,.16) 70%, rgba(13,16,22,.02) 100%),
+    linear-gradient(180deg, rgba(13,16,22,.12) 0%, rgba(22,27,38,.78) 100%);
+  pointer-events:none;
+}
+.bw-art-overlay {
+  position:relative;
+  z-index:2;
+  width:100%;
+  max-width:54%;
+  padding:16px 18px 14px;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+.bw-art-overlay .bw-title { margin:0; font-size:16.5px; text-shadow:0 2px 10px rgba(0,0,0,.65); }
+.bw-mmr-pill {
+  align-self:flex-start;
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  padding:4px 10px;
+  border-radius:999px;
+  background:rgba(13,16,22,.76);
+  border:1px solid rgba(234,185,101,.34);
+  font-size:11.5px;
+  color:var(--muted);
+  font-variant-numeric:tabular-nums;
+  backdrop-filter:blur(6px);
+}
+.bw-mmr-pill strong { color:var(--gold); font-size:14px; font-weight:750; }
+.bw-body {
+  padding:14px 20px 16px;
+  display:flex;
+  flex-direction:column;
+  flex:1 1 auto;
+}
+
+/* Detail Reader Hero with Custom Cartoon Art */
+.bd-hero.has-art { padding:0; overflow:hidden; }
+.bd-art-stage {
+  position:relative;
+  min-height:296px;
+  display:flex;
+  align-items:center;
+  overflow:hidden;
+  background:#0d1016;
+  border-bottom:1px solid rgba(234,185,101,.18);
+}
+.bd-art-img {
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  object-position:right center;
+  pointer-events:none;
+}
+.bd-art-scrim {
+  position:absolute;
+  inset:0;
+  background:
+    linear-gradient(90deg, rgba(13,16,22,.92) 0%, rgba(13,16,22,.76) 46%, rgba(13,16,22,.14) 72%, rgba(13,16,22,.02) 100%),
+    linear-gradient(180deg, rgba(13,16,22,.1) 0%, rgba(22,27,38,.72) 100%);
+  pointer-events:none;
+}
+.bd-art-overlay {
+  position:relative;
+  z-index:2;
+  width:100%;
+  max-width:60%;
+  padding:24px 26px;
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+}
+.bd-art-overlay .bd-title { margin:0; text-shadow:0 2px 12px rgba(0,0,0,.65); }
+.bd-art-overlay .rp-bio-tags { margin-bottom:0; }
+.bd-art-overlay .bd-mmr-panel { align-self:flex-start; backdrop-filter:blur(8px); }
+.bd-hero-body { padding:18px 24px 22px; }
+
+/* Homepage Daily Mystery Spotlight (only shows art after Reveal) */
+.bio-spotlight.revealed.has-art {
+  position:relative;
+  overflow:hidden;
+  background:
+    linear-gradient(90deg, rgba(18,24,33,.96) 0%, rgba(18,24,33,.88) 54%, rgba(18,24,33,.36) 82%, rgba(18,24,33,.18) 100%),
+    var(--bs-art) right center / cover no-repeat;
+}
+.bio-spotlight.revealed.has-art .bs-compact { position:relative; z-index:2; }
+
+@media (max-width:640px) {
+  .bw-art-stage { display:block; min-height:0; }
+  .bw-art-img { position:relative; display:block; width:100%; height:auto; aspect-ratio:16 / 9; object-position:right center; }
+  .bw-art-scrim {
+    background:linear-gradient(180deg, transparent 58%, rgba(22,27,38,.96) 100%);
+    height:auto;
+    bottom:auto;
+    aspect-ratio:16 / 9;
+  }
+  .bw-art-overlay { max-width:none; padding:12px 14px 10px; background:var(--panel); }
+  .bw-body { padding:4px 14px 14px; }
+
+  .bd-art-stage { display:block; min-height:0; }
+  .bd-art-img { position:relative; display:block; width:100%; height:auto; aspect-ratio:16 / 9; object-position:right center; }
+  .bd-art-scrim {
+    background:linear-gradient(180deg, transparent 58%, rgba(22,27,38,.96) 100%);
+    height:auto;
+    bottom:auto;
+    aspect-ratio:16 / 9;
+  }
+  .bd-art-overlay { max-width:none; padding:14px 16px 12px; background:var(--panel); }
+  .bd-art-overlay .bd-mmr-panel { align-self:stretch; }
+  .bd-hero-body { padding:0 16px 16px; background:var(--panel); }
+
+  .bio-spotlight.revealed.has-art {
+    background:
+      linear-gradient(180deg, rgba(18,24,33,.84) 0%, rgba(18,24,33,.94) 100%),
+      var(--bs-art) right center / cover no-repeat;
+  }
+}

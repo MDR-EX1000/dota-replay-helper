@@ -51,6 +51,7 @@ function setRatingMode(modeKey) {
   try { localStorage.setItem("ratingMode", mode.key); } catch (_) {}
   syncRatingModeUI();
   renderStats();
+  renderBioWall();
   renderPlayers();
   if (typeof profileUI !== "undefined" && profileUI && typeof profileUI.refresh === "function") {
     profileUI.refresh();
@@ -108,6 +109,31 @@ function gameImage(url, kind = "item") {
 document.addEventListener("error", event => {
   if (event.target.matches && event.target.matches("img[data-steam-avatar], img[data-hero-image], img[data-item-image]")) event.target.remove();
 }, true);
+const BIO_MAP = new Map(
+  (typeof BIOGRAPHIES !== "undefined" && Array.isArray(BIOGRAPHIES) ? BIOGRAPHIES : [])
+    .filter(x => x && x.id)
+    .map(x => [x.id, x])
+);
+function calibratedMmrOf(p) {
+  const entry = p && BIO_MAP.get(p.id);
+  const v = entry && entry.calibrated_mmr;
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+function bioBgOf(playerId) {
+  if (!playerId || typeof BIO_BG_MAP !== "object" || !BIO_BG_MAP) return "";
+  const url = BIO_BG_MAP[playerId];
+  return (typeof url === "string" && /^assets\/bio-bg\/p_[a-f0-9]{24}\.webp(?:\?v=\d+)?$/.test(url)) ? url : "";
+}
+function calMmrTip(p) {
+  const cal = calibratedMmrOf(p);
+  if (cal == null) return "样本不足或暂未校准（满 10 场解锁）";
+  const reg = p.mmrNum;
+  if (reg == null) return `内战校准 MMR ${cal} · 点击查看《对黑人物志》`;
+  const diff = cal - reg;
+  const dStr = diff > 0 ? `+${diff}` : diff < 0 ? String(diff) : "持平";
+  return `天梯登记 ${reg} → 内战校准 ${cal}（${dStr}）· 点击查看《对黑人物志》`;
+}
+
 const STAT_COLUMNS = [
   { key: "name", label: "玩家", type: "str", cls: "name", fmt: p => playerLink(p) + (p.identity_status === "unresolved" ? ' <span class="badge prov">身份待确认</span>' : "") },
   { key: "rating", label: "综合", type: "num", fmt: p => p.rating.toFixed(1) },
@@ -130,11 +156,18 @@ const STAT_COLUMNS = [
   { key: "gpm", label: "GPM", type: "num", fmt: p => nfmt(p.gpm, 1) },
   { key: "xpm", label: "XPM", type: "num", fmt: p => nfmt(p.xpm, 1) },
   { key: "nwK", label: "净资产(K)", type: "num", fmt: p => nfmt(p.nwK, 1) },
-  { key: "dmgK", label: "造成英雄伤害(K)", type: "num", fmt: p => nfmt(p.dmgK, 1) },
-  { key: "dmgTakenK", label: "承受英雄伤害(K)", type: "num", fmt: p => nfmt(p.dmgTakenK, 1) },
+  { key: "dmgK", label: "造成伤害(K)", type: "num", fmt: p => nfmt(p.dmgK, 1) },
+  { key: "dmgTakenK", label: "承受伤害(K)", type: "num", fmt: p => nfmt(p.dmgTakenK, 1) },
   { key: "dmgGold", label: "伤害/经济", type: "num", fmt: p => nfmt(p.dmgGold, 2) },
   { key: "takenGold", label: "承伤/经济", type: "num", fmt: p => nfmt(p.takenGold, 2) },
   { key: "mmr", label: "MMR", type: "num", get: p => p.mmrNum, fmt: p => p.mmr },
+  { key: "calMmr", label: "校准MMR", type: "num", cls: "cal-mmr-col",
+    get: p => calibratedMmrOf(p),
+    fmt: p => {
+      const cal = calibratedMmrOf(p);
+      if (cal == null) return '<span class="cal-mmr-empty">-</span>';
+      return `<a class="cal-mmr-link" href="#bio=${encodeURIComponent(p.id)}">${cal}</a>`;
+    } },
   { key: "heroes", label: "常用英雄", type: "str", cls: "heroes",
     fmt: p => `<span title="${esc(p.heroes)}">${esc(p.heroes)}</span>` },
 ];
@@ -343,7 +376,9 @@ function renderStats() {
     const sample = p.samples && p.samples[sampleFields[c.key]];
     const note = c.key === "rating"
       ? ratingBreakdownTip(p)
-      : (sample === undefined ? "" : `有效样本 ${sample}/${p.games} 场`);
+      : c.key === "calMmr"
+        ? calMmrTip(p)
+        : (sample === undefined ? "" : `有效样本 ${sample}/${p.games} 场`);
     return `<td class="${cls}" title="${esc(note)}">${c.fmt(p)}</td>`;
   }).join("") + "</tr>").join("") : `<tr><td colspan="${STAT_COLUMNS.length}" class="empty">没有符合筛选条件的玩家</td></tr>`;
 }
@@ -361,6 +396,401 @@ document.querySelectorAll("#statsRoleFilters .role-pill").forEach(btn => {
     renderStats();
   });
 });
+
+/* ---------- 对黑人物志（独立专栏与详情页） ---------- */
+const bioWallState = { query: "", role: "all", sort: "calMmr" };
+const bioSpotlightState = { offset: 0, revealed: false };
+function bioOrderedUnlocked() {
+  return PLAYERS.map(p => {
+    const entry = BIO_MAP.get(p.id) || null;
+    const bio = entry && entry.biography && entry.biography.text ? entry.biography : null;
+    const cal = calibratedMmrOf(p);
+    return { p, entry, bio, cal };
+  }).filter(x => x.bio).sort((a, b) => ((b.cal || 0) - (a.cal || 0)) || (b.p.rating - a.p.rating));
+}
+function bioDailyPool() {
+  // Deterministic non-ranked order by id hash so daily rotation never highlights MMR rank
+  const hashStr = s => {
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  };
+  return bioOrderedUnlocked().sort((a, b) => hashStr(a.p.id) - hashStr(b.p.id));
+}
+function bioMysteryTitle(bio, playerName) {
+  let t = String((bio && bio.title) || "").replace(/\s*[·•]\s*[^·•]+传\s*$/, "").trim();
+  if (!t) t = "猜猜这是哪位群友的专属传记？";
+  if (playerName) {
+    const escaped = playerName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    t = t.replace(new RegExp(escaped, "gi"), "TA");
+  }
+  return t;
+}
+function bioMysteryTag(tag, playerName) {
+  let s = String(tag || "");
+  if (playerName) {
+    const escaped = playerName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    s = s.replace(new RegExp(escaped, "gi"), "TA");
+  }
+  return s;
+}
+function renderBioSpotlight() {
+  const host = $("bioSpotlight");
+  if (!host) return;
+  const pool = bioDailyPool();
+  if (!pool.length) { host.hidden = true; return; }
+  host.hidden = false;
+  // Use UTC+8 calendar day so everyone in the group sees the same daily spotlight
+  const dayNum = Math.floor((Date.now() + 8 * 3600 * 1000) / 86400000);
+  const idx = ((dayNum + bioSpotlightState.offset) % pool.length + pool.length) % pool.length;
+  const { p, bio, cal } = pool[idx];
+  const mysteryTitle = bioMysteryTitle(bio, p.name);
+  const tags = (Array.isArray(bio.tags) ? bio.tags : []).slice(0, 3);
+  const tagHtml = tags.map(t => `<span class="bs-tag">${esc(bioSpotlightState.revealed ? t : bioMysteryTag(t, p.name))}</span>`).join("");
+  const isToday = bioSpotlightState.offset === 0;
+  const roleCls = (p.roleDisplay || p.role).startsWith("全能") ? "swing" : p.role === "核心" ? "core" : "sup";
+
+  if (!bioSpotlightState.revealed) {
+    host.classList.remove("revealed", "has-art");
+    host.style.removeProperty("--bs-art");
+    host.innerHTML = `
+      <div class="bs-compact">
+        <div class="bs-left">
+          <div class="bs-meta-row">
+            <span class="bs-eyebrow"><span class="cta-spark" aria-hidden="true">✦</span> ${isToday ? "今日对黑人物志 · 猜猜是谁" : "随机盲盒 · 猜猜是谁"}</span>
+            <button type="button" class="bs-shuffle" id="bsShuffleBtn" title="换一位群友猜猜看">换一位 ↻</button>
+          </div>
+          <h3 class="bs-clue-title">「${esc(mysteryTitle)}」</h3>
+          <div class="bs-tags">${tagHtml}</div>
+        </div>
+        <div class="bs-actions">
+          <button type="button" class="bs-cta" id="bsRevealBtn">揭晓 TA 是谁</button>
+          <a class="bs-all-link" href="#tab=bio">全部列传 (${pool.length}) →</a>
+        </div>
+      </div>`;
+  } else {
+    host.classList.add("revealed");
+    const bgUrl = bioBgOf(p.id);
+    if (bgUrl) {
+      host.classList.add("has-art");
+      host.style.setProperty("--bs-art", `url("${bgUrl}")`);
+    } else {
+      host.classList.remove("has-art");
+      host.style.removeProperty("--bs-art");
+    }
+    const excerpt = String(bio.text || "").split(/[。！？]/)[0] + "。";
+    host.innerHTML = `
+      <div class="bs-compact">
+        <div class="bs-left">
+          <div class="bs-meta-row">
+            <span class="bs-eyebrow"><span class="cta-spark" aria-hidden="true">✦</span> ${isToday ? "今日对黑人物志 · 已揭晓" : "盲盒人物 · 已揭晓"}</span>
+            <button type="button" class="bs-shuffle" id="bsShuffleBtn" title="再抽一位群友">再抽一位 ↻</button>
+          </div>
+          <div class="bs-reveal-person">
+            ${playerAvatar(p)}
+            <div class="bs-reveal-copy">
+              <div class="bs-reveal-name">
+                <b>${esc(p.name)}</b>
+                <span class="badge ${roleCls}">${esc(p.roleDisplay || p.role)}</span>
+                ${cal != null ? `<span class="bs-reveal-mmr">校准 MMR ${cal}</span>` : ""}
+              </div>
+              <div class="bs-reveal-title">${esc(bio.title || p.name + " 传")}</div>
+            </div>
+          </div>
+          <p class="bs-excerpt">${esc(excerpt)}</p>
+        </div>
+        <div class="bs-actions">
+          <a class="bs-cta" href="#bio=${encodeURIComponent(p.id)}">读 TA 的人物志 →</a>
+          <a class="bs-all-link" href="#tab=bio">全部列传 (${pool.length}) →</a>
+        </div>
+      </div>`;
+  }
+
+  const revealBtn = $("bsRevealBtn");
+  if (revealBtn) {
+    revealBtn.onclick = () => {
+      bioSpotlightState.revealed = true;
+      renderBioSpotlight();
+    };
+  }
+  const shuffleBtn = $("bsShuffleBtn");
+  if (shuffleBtn) {
+    shuffleBtn.onclick = () => {
+      bioSpotlightState.offset += 1;
+      bioSpotlightState.revealed = false;
+      renderBioSpotlight();
+    };
+  }
+}
+function renderBioWall() {
+  const host = $("bioGrid");
+  if (!host) return;
+  const unlockedCount = PLAYERS.filter(p => {
+    const e = BIO_MAP.get(p.id);
+    return e && e.biography && e.biography.text;
+  }).length;
+  if ($("bioWallSub")) {
+    $("bioWallSub").textContent = `已解锁 ${unlockedCount} / ${PLAYERS.length} 位群友传记 · 满 10 场自动收录，点击任意卡片进入独立人物志详情页`;
+  }
+  const q = bioWallState.query.trim().toLowerCase();
+  const rows = PLAYERS.map(p => {
+    const entry = BIO_MAP.get(p.id) || null;
+    const bio = entry && entry.biography && entry.biography.text ? entry.biography : null;
+    const cal = calibratedMmrOf(p);
+    const delta = (cal != null && p.mmrNum != null) ? cal - p.mmrNum : null;
+    return { p, entry, bio, cal, delta };
+  }).filter(item => {
+    if (!matchesStatsRole(item.p, bioWallState.role)) return false;
+    if (!q) return true;
+    const hay = [
+      item.p.name,
+      item.bio ? item.bio.title : "",
+      item.bio && Array.isArray(item.bio.tags) ? item.bio.tags.join(" ") : "",
+      item.bio ? item.bio.text : "",
+    ].join(" ").toLowerCase();
+    return hay.includes(q);
+  });
+
+  rows.sort((a, b) => {
+    if (!!a.bio !== !!b.bio) return a.bio ? -1 : 1;
+    if (bioWallState.sort === "delta") {
+      const da = a.delta == null ? -1e9 : a.delta;
+      const db = b.delta == null ? -1e9 : b.delta;
+      return (db - da) || ((b.cal || 0) - (a.cal || 0));
+    }
+    if (bioWallState.sort === "winRate") {
+      return ((b.p.winRate ?? -1) - (a.p.winRate ?? -1)) || (b.p.games - a.p.games);
+    }
+    if (bioWallState.sort === "games") {
+      return (b.p.games - a.p.games) || ((b.cal || 0) - (a.cal || 0));
+    }
+    const ca = a.cal == null ? -1 : a.cal;
+    const cb = b.cal == null ? -1 : b.cal;
+    return (cb - ca) || (b.p.rating - a.p.rating);
+  });
+
+  if (!rows.length) {
+    host.innerHTML = '<div class="empty">没有匹配的人物传记</div>';
+    return;
+  }
+
+  host.innerHTML = rows.map(({ p, bio, cal, delta }) => {
+    const roleCls = (p.roleDisplay || p.role).startsWith("全能") ? "swing" : p.role === "核心" ? "core" : "sup";
+    const wrStr = p.winRate == null ? "暂无胜率" : `${nfmt(p.winRate, 1)}% 胜率`;
+    if (!bio) {
+      return `<article class="bio-wall-card locked">
+        <div class="bw-top">
+          <a class="bw-person player-link" href="#bio=${encodeURIComponent(p.id)}">
+            ${playerAvatar(p)}
+            <div class="bw-person-copy">
+              <div class="bw-name"><b>${esc(p.name)}</b><span class="badge ${roleCls}">${esc(p.roleDisplay || p.role)}</span></div>
+              <div class="bw-meta">${p.games} 场 · ${wrStr} · 登记 MMR ${p.mmrNum == null ? "-" : p.mmrNum}</div>
+            </div>
+          </a>
+          <span class="bw-lock-pill">${p.games < 10 ? `待解锁 ${p.games}/10 场` : "待生成"}</span>
+        </div>
+        <p class="bw-locked-msg">${p.games < 10 ? `当前仅录入 ${p.games} 场比赛，满 10 场后自动解锁专属《人物传记》与内战校准 MMR。` : "暂未生成该玩家的人物传记。"}</p>
+      </article>`;
+    }
+    const deltaHtml = delta == null ? "" : `<span class="rp-bio-delta ${delta > 0 ? "up" : delta < 0 ? "down" : "flat"}">${delta > 0 ? "+" + delta : delta < 0 ? delta : "持平"}</span>`;
+    const tagsHtml = (Array.isArray(bio.tags) ? bio.tags : []).map(t => `<span class="rp-bio-tag">${esc(t)}</span>`).join("");
+    const bgUrl = bioBgOf(p.id);
+    if (bgUrl) {
+      return `<article class="bio-wall-card has-art">
+        <div class="bw-art-stage">
+          <img class="bw-art-img" src="${esc(bgUrl)}" alt="" loading="lazy">
+          <div class="bw-art-scrim" aria-hidden="true"></div>
+          <div class="bw-art-overlay">
+            <a class="bw-person player-link" href="#bio=${encodeURIComponent(p.id)}">
+              ${playerAvatar(p)}
+              <div class="bw-person-copy">
+                <div class="bw-name"><b>${esc(p.name)}</b><span class="badge ${roleCls}">${esc(p.roleDisplay || p.role)}</span></div>
+                <div class="bw-meta">${p.games} 场 · ${wrStr} · 综合 ${p.rating.toFixed(1)}</div>
+              </div>
+            </a>
+            <h3 class="bw-title"><a href="#bio=${encodeURIComponent(p.id)}">${esc(bio.title || p.name + " 传")}</a></h3>
+            ${cal != null ? `<div class="bw-mmr-pill" title="${esc(calMmrTip(p))}"><span>登记 ${p.mmrNum == null ? "-" : p.mmrNum} → 校准</span><strong>${cal}</strong>${deltaHtml}</div>` : ""}
+          </div>
+        </div>
+        <div class="bw-body">
+          ${tagsHtml ? `<div class="rp-bio-tags">${tagsHtml}</div>` : ""}
+          <p class="bw-text">${esc(bio.text)}</p>
+          <div class="bw-foot">
+            <a class="bw-primary-link" href="#bio=${encodeURIComponent(p.id)}">阅读人物志全文 →</a>
+            <a class="bw-sub-link" href="#player=${encodeURIComponent(p.id)}&view=overview">玩家档案 ↗</a>
+          </div>
+        </div>
+      </article>`;
+    }
+    return `<article class="bio-wall-card">
+      <div class="bw-top">
+        <a class="bw-person player-link" href="#bio=${encodeURIComponent(p.id)}">
+          ${playerAvatar(p)}
+          <div class="bw-person-copy">
+            <div class="bw-name"><b>${esc(p.name)}</b><span class="badge ${roleCls}">${esc(p.roleDisplay || p.role)}</span></div>
+            <div class="bw-meta">${p.games} 场 · ${wrStr} · 综合 ${p.rating.toFixed(1)}</div>
+          </div>
+        </a>
+        ${cal != null ? `<div class="bw-mmr-box" title="${esc(calMmrTip(p))}">
+          <small>登记 ${p.mmrNum == null ? "-" : p.mmrNum} → 校准</small>
+          <div class="bw-mmr-val"><strong>${cal}</strong>${deltaHtml}</div>
+        </div>` : ""}
+      </div>
+      <h3 class="bw-title"><a href="#bio=${encodeURIComponent(p.id)}">${esc(bio.title || p.name + " 传")}</a></h3>
+      ${tagsHtml ? `<div class="rp-bio-tags">${tagsHtml}</div>` : ""}
+      <p class="bw-text">${esc(bio.text)}</p>
+      <div class="bw-foot">
+        <a class="bw-primary-link" href="#bio=${encodeURIComponent(p.id)}">阅读人物志全文 →</a>
+        <a class="bw-sub-link" href="#player=${encodeURIComponent(p.id)}&view=overview">玩家档案 ↗</a>
+      </div>
+    </article>`;
+  }).join("");
+}
+function showBioList() {
+  if ($("bioDetail")) $("bioDetail").hidden = true;
+  if ($("bioList")) $("bioList").hidden = false;
+}
+function renderBioDetail(playerId) {
+  const host = $("bioDetail");
+  if (!host) return;
+  const p = PLAYERS.find(x => x.id === playerId);
+  if ($("bioList")) $("bioList").hidden = true;
+  host.hidden = false;
+  if (!p) {
+    host.innerHTML = `<div class="bd-topbar"><a class="hero-back" href="#tab=bio">&larr; 返回对黑人物志</a></div><div class="empty">找不到该玩家的人物志记录。</div>`;
+    return;
+  }
+  const entry = BIO_MAP.get(p.id) || null;
+  const bio = entry && entry.biography && entry.biography.text ? entry.biography : null;
+  const cal = calibratedMmrOf(p);
+  const delta = (cal != null && p.mmrNum != null) ? cal - p.mmrNum : null;
+  const roleCls = (p.roleDisplay || p.role).startsWith("全能") ? "swing" : p.role === "核心" ? "core" : "sup";
+  const wrStr = p.winRate == null ? "暂无胜率" : `${nfmt(p.winRate, 1)}% 胜率`;
+  const deltaHtml = delta == null ? "" : `<span class="rp-bio-delta ${delta > 0 ? "up" : delta < 0 ? "down" : "flat"}">${delta > 0 ? "+" + delta : delta < 0 ? delta : "持平"}</span>`;
+
+  const unlocked = bioOrderedUnlocked();
+  const idx = unlocked.findIndex(x => x.p.id === p.id);
+  const prev = idx > 0 ? unlocked[idx - 1] : null;
+  const next = idx >= 0 && idx + 1 < unlocked.length ? unlocked[idx + 1] : null;
+  const pager = (prev || next) ? `<nav class="bd-pager" aria-label="人物志翻页">
+    ${prev ? `<a class="bd-page-btn" href="#bio=${encodeURIComponent(prev.p.id)}">← 上一位：<b>${esc(prev.p.name)}</b></a>` : "<span></span>"}
+    ${next ? `<a class="bd-page-btn" href="#bio=${encodeURIComponent(next.p.id)}">下一位：<b>${esc(next.p.name)}</b> →</a>` : "<span></span>"}
+  </nav>` : "";
+
+  if (!bio) {
+    host.innerHTML = `
+      <div class="bd-topbar">
+        <a class="hero-back" href="#tab=bio">&larr; 返回对黑人物志</a>
+        <a class="bd-profile-link" href="#player=${encodeURIComponent(p.id)}&view=overview">查看玩家数据档案 ↗</a>
+      </div>
+      <section class="rp-card rp-bio-card rp-bio-locked">
+        <div class="bd-hero-top">
+          <div class="bw-person">${playerAvatar(p)}<div class="bw-person-copy"><div class="bw-name"><b>${esc(p.name)}</b><span class="badge ${roleCls}">${esc(p.roleDisplay || p.role)}</span></div><div class="bw-meta">${p.games} 场 · ${wrStr} · 登记 MMR ${p.mmrNum == null ? "-" : p.mmrNum}</div></div></div>
+          <span class="bw-lock-pill">${p.games < 10 ? `待解锁 ${p.games}/10 场` : "待生成"}</span>
+        </div>
+        <p class="bw-locked-msg" style="margin-top:12px">${p.games < 10 ? `当前仅录入 ${p.games} 场比赛，满 10 场后自动解锁专属《人物传记》、深度复盘与内战校准 MMR。` : "暂未生成该玩家的人物传记。"}</p>
+      </section>`;
+    window.scrollTo({ top: 0, behavior: "instant" });
+    return;
+  }
+
+  const tagsHtml = (Array.isArray(bio.tags) ? bio.tags : []).map(t => `<span class="rp-bio-tag">${esc(t)}</span>`).join("");
+  const bgUrl = bioBgOf(p.id);
+  const mdHtml = (entry && entry.content && window.ReplayProfiles && typeof window.ReplayProfiles.renderMarkdown === "function")
+    ? window.ReplayProfiles.renderMarkdown(entry.content)
+    : "";
+
+  const heroHtml = bgUrl ? `
+      <header class="bd-hero has-art">
+        <div class="bd-art-stage">
+          <img class="bd-art-img" src="${esc(bgUrl)}" alt="" loading="eager">
+          <div class="bd-art-scrim" aria-hidden="true"></div>
+          <div class="bd-art-overlay">
+            <div class="bd-person">
+              ${playerAvatar(p)}
+              <div class="bd-person-copy">
+                <div class="bio-wall-eyebrow">INHOUSE CHRONICLES · 对黑人物志</div>
+                <div class="bd-name-row">
+                  <h2>${esc(p.name)}</h2>
+                  <span class="badge ${roleCls}">${esc(p.roleDisplay || p.role)}</span>
+                </div>
+                <div class="bw-meta">${p.games} 场 · ${p.wins} 胜 ${p.losses} 负 · ${wrStr} · 综合 ${p.rating.toFixed(1)}</div>
+              </div>
+            </div>
+            <h3 class="bd-title">${esc(bio.title || p.name + " 传")}</h3>
+            ${tagsHtml ? `<div class="rp-bio-tags">${tagsHtml}</div>` : ""}
+            ${cal != null ? `<div class="bd-mmr-panel">
+              <div><small>天梯登记 MMR</small><strong>${p.mmrNum == null ? "未登记" : p.mmrNum}</strong></div>
+              <div class="rp-bio-arrow" aria-hidden="true">→</div>
+              <div><small>内战校准 MMR</small><strong class="gold">${cal}</strong>${deltaHtml}</div>
+            </div>` : ""}
+          </div>
+        </div>
+        <div class="bd-hero-body">
+          <p class="bd-lead">${esc(bio.text)}</p>
+        </div>
+      </header>` : `
+      <header class="bd-hero">
+        <div class="bd-hero-top">
+          <div class="bd-person">
+            ${playerAvatar(p)}
+            <div class="bd-person-copy">
+              <div class="bio-wall-eyebrow">INHOUSE CHRONICLES · 对黑人物志</div>
+              <div class="bd-name-row">
+                <h2>${esc(p.name)}</h2>
+                <span class="badge ${roleCls}">${esc(p.roleDisplay || p.role)}</span>
+              </div>
+              <div class="bw-meta">${p.games} 场 · ${p.wins} 胜 ${p.losses} 负 · ${wrStr} · 综合 ${p.rating.toFixed(1)}</div>
+            </div>
+          </div>
+          ${cal != null ? `<div class="bd-mmr-panel">
+            <div><small>天梯登记 MMR</small><strong>${p.mmrNum == null ? "未登记" : p.mmrNum}</strong></div>
+            <div class="rp-bio-arrow" aria-hidden="true">→</div>
+            <div><small>内战校准 MMR</small><strong class="gold">${cal}</strong>${deltaHtml}</div>
+          </div>` : ""}
+        </div>
+        <h3 class="bd-title">${esc(bio.title || p.name + " 传")}</h3>
+        ${tagsHtml ? `<div class="rp-bio-tags">${tagsHtml}</div>` : ""}
+        <p class="bd-lead">${esc(bio.text)}</p>
+      </header>`;
+
+  host.innerHTML = `
+    <div class="bd-topbar">
+      <a class="hero-back" href="#tab=bio">&larr; 返回对黑人物志</a>
+      <a class="bd-profile-link" href="#player=${encodeURIComponent(p.id)}&view=overview">查看玩家数据档案 ↗</a>
+    </div>
+    <article class="bd-article">
+      ${heroHtml}
+      ${mdHtml ? `<section class="rp-card rp-analysis-card bd-analysis">
+        <div class="rp-section-head"><h3>深度战力剖析</h3><span>基于已录入对黑数据与同位置横评</span></div>
+        <div class="rp-md">${mdHtml}</div>
+      </section>` : ""}
+      ${pager}
+    </article>`;
+  window.scrollTo({ top: 0, behavior: "instant" });
+}
+if ($("bioSearch")) {
+  $("bioSearch").addEventListener("input", e => {
+    bioWallState.query = e.target.value || "";
+    renderBioWall();
+  });
+}
+document.querySelectorAll("#bioRoleFilters .role-pill").forEach(btn => {
+  btn.addEventListener("click", () => {
+    bioWallState.role = btn.dataset.role || "all";
+    document.querySelectorAll("#bioRoleFilters .role-pill").forEach(b => b.classList.toggle("active", b === btn));
+    renderBioWall();
+  });
+});
+if ($("bioSort")) {
+  $("bioSort").addEventListener("change", e => {
+    bioWallState.sort = e.target.value || "calMmr";
+    renderBioWall();
+  });
+}
 
 /* ---------- 比赛明细 ---------- */
 const matchState = { initialized: false, id: null, sub: "overview", eventFilter: "all", hideConsumables: false, onlyFinished: false };
@@ -1623,14 +2053,19 @@ syncRatingModeUI();
 initUploadTab();
 renderStats();
 renderHeroes();
+renderBioSpotlight();
+renderBioWall();
 renderPlayers();
 
-const profileUI = window.ReplayProfiles.mount({root: $("profileRoot"), players: PLAYERS, matches: MATCHES, avatarHtml: playerAvatar});
+const profileUI = window.ReplayProfiles.mount({root: $("profileRoot"), players: PLAYERS, matches: MATCHES, biographies: typeof BIOGRAPHIES !== "undefined" ? BIOGRAPHIES : [], bioBgMap: typeof BIO_BG_MAP !== "undefined" ? BIO_BG_MAP : {}, avatarHtml: playerAvatar});
 function routeLocation() {
   const q = new URLSearchParams(location.hash.slice(1));
   if (q.has("player")) {
     showTab("profile");
     profileUI.show(q.get("player"), q);
+  } else if (q.has("bio")) {
+    showTab("bio");
+    renderBioDetail(q.get("bio"));
   } else if (q.has("hero")) {
     showTab("hero");
     renderHeroDetail(q.get("hero"));
@@ -1641,8 +2076,9 @@ function routeLocation() {
     if (matchById(q.get("match"))) selectMatch(q.get("match"), false);
   } else {
     const tab = q.get("tab");
-    showTab(["stats","hero","profile","match","roll","upload","rules"].includes(tab) ? tab : "stats");
+    showTab(["stats","hero","profile","bio","match","roll","upload","rules"].includes(tab) ? tab : "stats");
     if (tab === "hero") showHeroList();
+    if (tab === "bio") showBioList();
     if (tab === "profile") profileUI.show(profileUI.id || (PLAYERS[0] && PLAYERS[0].id));
   }
 }

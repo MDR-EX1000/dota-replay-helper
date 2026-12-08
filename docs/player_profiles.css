@@ -136,6 +136,71 @@
 .rp-mark.safety.m1 { color:#d6ec7c; background:#252a10; box-shadow:0 0 5px rgba(214,236,124,.28); }
 .rp-mark.safety.m2 { color:#e6f2b4; background:#262a1a; box-shadow:0 0 3px rgba(230,242,180,.18); }
 
+/* Biography Dossier Card & Markdown Analysis */
+.rp-cal-chip { display:inline-flex; align-items:center; color:var(--gold, #eab965); background:rgba(234,185,101,.13); border:1px solid rgba(234,185,101,.34); padding:2px 9px; border-radius:999px; font-weight:650; font-size:11.5px; text-decoration:none; font-variant-numeric:tabular-nums; transition:background .15s,border-color .15s; }
+.rp-cal-chip:hover { background:rgba(234,185,101,.22); border-color:rgba(234,185,101,.6); color:#f7d288; }
+
+.rp-bio-card { border-color:rgba(234,185,101,.26); background:linear-gradient(155deg, rgba(35,31,24,.72) 0%, var(--panel, #161b26) 45%, rgba(22,27,38,.98) 100%); box-shadow:inset 0 1px 0 rgba(234,185,101,.1), 0 6px 18px rgba(0,0,0,.22); }
+.rp-bio-card.rp-bio-locked { border-color:var(--line, #252d3d); background:var(--panel, #161b26); box-shadow:0 4px 14px rgba(0,0,0,.18); }
+.rp-bio-head-right { display:inline-flex; align-items:center; gap:10px; font-size:11.5px; }
+.rp-bio-head-right a { color:var(--accent, #6ce59b); text-decoration:none; font-weight:600; }
+.rp-bio-head-right a:hover { text-decoration:underline; }
+.rp-bio-mmr { display:inline-flex; align-items:center; gap:5px; color:var(--gold, #eab965); background:rgba(234,185,101,.11); border:1px solid rgba(234,185,101,.28); padding:2px 9px; border-radius:999px; font-size:11.5px; font-variant-numeric:tabular-nums; }
+.rp-bio-mmr b { font-weight:750; color:#f7d288; }
+.rp-bio-delta { font-size:11px; font-weight:700; padding:1px 6px; border-radius:999px; font-variant-numeric:tabular-nums; }
+.rp-bio-delta.up { color:var(--accent, #6ce59b); background:rgba(108,229,155,.14); }
+.rp-bio-delta.down { color:var(--bad, #ff7a70); background:rgba(255,122,112,.14); }
+.rp-bio-delta.flat { color:var(--muted, #8691a6); background:rgba(134,145,166,.16); }
+
+.rp-bio-title { margin:0 0 10px; font-size:18px; font-weight:750; line-height:1.4; color:#f5e4bc; letter-spacing:.2px; }
+.rp-bio-full .rp-bio-title { font-size:20px; }
+.rp-bio-tags { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+.rp-bio-tag { display:inline-flex; align-items:center; padding:3px 10px; border-radius:999px; font-size:11.5px; font-weight:600; color:#d8e6df; background:rgba(108,229,155,.09); border:1px solid rgba(108,229,155,.24); }
+.rp-bio-text { margin:0; color:#d9e0ee; font-size:13.5px; line-height:1.85; text-align:justify; }
+.rp-bio-full .rp-bio-text { font-size:14px; line-height:1.9; }
+
+.rp-bio-mmr-strip { display:flex; align-items:center; gap:16px; flex-wrap:wrap; margin-top:16px; padding:12px 14px; border-radius:10px; background:rgba(13,16,22,.56); border:1px solid var(--line, #252d3d); font-variant-numeric:tabular-nums; }
+.rp-bio-mmr-strip>div { display:flex; align-items:baseline; gap:8px; }
+.rp-bio-mmr-strip small { color:var(--muted, #8691a6); font-size:11.5px; }
+.rp-bio-mmr-strip strong { color:var(--text, #edf0f7); font-size:18px; font-weight:750; }
+.rp-bio-mmr-strip>div:last-child strong { color:var(--gold, #eab965); }
+.rp-bio-arrow { color:var(--muted, #8691a6); font-size:14px; }
+
+/* Profile Overview Biography Card with Custom Cartoon Background */
+.rp-bio-card.rp-bio-has-art { padding:0; overflow:hidden; }
+.rp-bio-art-stage { position:relative; min-height:178px; display:flex; align-items:flex-end; overflow:hidden; background:#0d1016; border-bottom:1px solid rgba(234,185,101,.16); }
+.rp-bio-art-img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:right center; pointer-events:none; }
+.rp-bio-art-scrim { position:absolute; inset:0; background:linear-gradient(90deg, rgba(13,16,22,.92) 0%, rgba(13,16,22,.78) 46%, rgba(13,16,22,.16) 72%, rgba(13,16,22,.02) 100%), linear-gradient(180deg, rgba(13,16,22,.14) 0%, rgba(22,27,38,.78) 100%); pointer-events:none; }
+.rp-bio-art-overlay { position:relative; z-index:2; width:100%; max-width:54%; padding:14px 16px 12px; }
+.rp-bio-art-overlay .rp-section-head { margin-bottom:10px; }
+.rp-bio-art-overlay .rp-bio-title { text-shadow:0 2px 10px rgba(0,0,0,.65); }
+.rp-bio-art-overlay .rp-bio-tags { margin-bottom:0; }
+.rp-bio-art-body { padding:14px 16px 16px; }
+@media (max-width:640px) {
+  .rp-bio-art-stage { display:block; min-height:0; }
+  .rp-bio-art-img { position:relative; display:block; width:100%; height:auto; aspect-ratio:16 / 9; object-position:right center; }
+  .rp-bio-art-scrim { background:linear-gradient(180deg, transparent 58%, rgba(22,27,38,.96) 100%); height:auto; bottom:auto; aspect-ratio:16 / 9; }
+  .rp-bio-art-overlay { max-width:none; padding:12px 14px 8px; background:var(--panel, #161b26); }
+  .rp-bio-art-body { padding:4px 14px 14px; }
+}
+
+/* Markdown Deep Analysis */
+.rp-md { color:#d2dae9; font-size:13.5px; line-height:1.8; overflow-wrap:anywhere; }
+.rp-md h3,.rp-md h4,.rp-md h5 { color:var(--text, #edf0f7); margin:20px 0 10px; line-height:1.4; }
+.rp-md h3 { font-size:16px; font-weight:700; padding-bottom:6px; border-bottom:1px solid var(--line, #252d3d); }
+.rp-md h4 { font-size:14.5px; font-weight:700; color:#b7f0cc; }
+.rp-md h5 { font-size:13.5px; font-weight:650; color:#f5e4bc; }
+.rp-md>*:first-child { margin-top:0; }
+.rp-md p { margin:0 0 12px; }
+.rp-md ul,.rp-md ol { margin:0 0 14px; padding-left:20px; }
+.rp-md li { margin:5px 0; }
+.rp-md strong { color:#f2f5fb; font-weight:650; }
+.rp-md code { padding:1px 5px; border-radius:4px; background:rgba(13,16,22,.72); border:1px solid var(--line, #252d3d); color:#9de8bc; font-size:12px; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; -webkit-box-decoration-break:clone; box-decoration-break:clone; }
+.rp-md blockquote { margin:0 0 14px; padding:10px 14px; border-left:3px solid var(--gold, #eab965); background:rgba(234,185,101,.06); border-radius:0 8px 8px 0; color:#d8dfec; }
+.rp-md hr { border:0; border-top:1px solid var(--line, #252d3d); margin:18px 0; }
+.rp-md .rp-table-wrap { margin:12px 0 16px; }
+.rp-md-table td,.rp-md-table th { white-space:nowrap; }
+
 /* Responsive Breakpoints */
 @media(min-width:1440px) { .rp-kpis { grid-template-columns:repeat(6,minmax(0,1fr)); } }
 @media(max-width:1100px) {

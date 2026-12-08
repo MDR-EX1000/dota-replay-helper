@@ -4,7 +4,7 @@
   else root.ReplayProfiles = factory();
 })(typeof window !== "undefined" ? window : globalThis, function () {
   "use strict";
-  const VIEWS = {overview: "概览", matches: "比赛记录", heroes: "英雄统计", peers: "队友", opponents: "对手"};
+  const VIEWS = {overview: "概览", bio: "人物传记", matches: "比赛记录", heroes: "英雄统计", peers: "队友", opponents: "对手"};
   const TITLES = {mvp: "MVP", svp: "SVP", wealth: "富豪", kills: "破敌", towers: "破军", support: "偏将", denies: "补王"};
   const valid = value => typeof value === "number" && Number.isFinite(value) && value >= 0;
   const esc = value => String(value == null ? "" : value).replace(/[&<>"']/g, c => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"}[c]));
@@ -159,8 +159,111 @@
       <tbody>${rows.map(row => `<tr><td>${heroCell(row)}</td><td>${row.games}</td><td>${percent(row.winRate)}</td><td title="有效样本 ${row.kda.samples}/${row.games} 场">${number(row.kda.value,2)}</td><td>${number(row.gpm.value)} / ${number(row.xpm.value)}</td><td>${esc(row.last)}</td></tr>`).join("")}</tbody></table></div>`;
   }
 
+  function formatInlineMd(text) {
+    const codes = [];
+    let s = esc(text).replace(/`([^`]+)`/g, (_, code) => {
+      codes.push(`<code>${code}</code>`);
+      return `\u0000CODE${codes.length - 1}\u0000`;
+    });
+    s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+    return s.replace(/\u0000CODE(\d+)\u0000/g, (_, idx) => codes[Number(idx)] || "");
+  }
+  function splitTableRow(line) {
+    let trimmed = line.trim();
+    if (trimmed.startsWith("|")) trimmed = trimmed.slice(1);
+    if (trimmed.endsWith("|")) trimmed = trimmed.slice(0, -1);
+    return trimmed.split("|").map(cell => cell.trim());
+  }
+  function isTableSep(line) {
+    const trimmed = line.trim();
+    if (!trimmed.includes("|")) return false;
+    const cells = splitTableRow(trimmed);
+    return cells.length > 0 && cells.every(c => /^:?-{2,}:?$/.test(c));
+  }
+  function renderMarkdown(md) {
+    if (!md || typeof md !== "string") return "";
+    const lines = md.replace(/\r\n?/g, "\n").split("\n");
+    const out = [];
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      const trimmed = line.trim();
+      if (!trimmed) { i++; continue; }
+      if (/^([-*_]){3,}$/.test(trimmed)) {
+        out.push("<hr>");
+        i++; continue;
+      }
+      const h = trimmed.match(/^(#{1,4})\s+(.+)$/);
+      if (h) {
+        const level = Math.min(5, h[1].length + 2);
+        out.push(`<h${level}>${formatInlineMd(h[2])}</h${level}>`);
+        i++; continue;
+      }
+      if (trimmed.startsWith(">")) {
+        const qlines = [];
+        while (i < lines.length && lines[i].trim().startsWith(">")) {
+          qlines.push(formatInlineMd(lines[i].trim().replace(/^>\s?/, "")));
+          i++;
+        }
+        out.push(`<blockquote>${qlines.join("<br>")}</blockquote>`);
+        continue;
+      }
+      if (trimmed.includes("|") && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+        const headers = splitTableRow(trimmed);
+        i += 2;
+        const bodyRows = [];
+        while (i < lines.length && lines[i].trim() && lines[i].includes("|")) {
+          bodyRows.push(splitTableRow(lines[i]));
+          i++;
+        }
+        out.push(
+          `<div class="rp-table-wrap"><table class="rp-table rp-md-table"><thead><tr>${headers.map(c => `<th>${formatInlineMd(c)}</th>`).join("")}</tr></thead><tbody>` +
+          bodyRows.map(r => `<tr>${headers.map((_, idx) => `<td>${formatInlineMd(r[idx] || "")}</td>`).join("")}</tr>`).join("") +
+          `</tbody></table></div>`
+        );
+        continue;
+      }
+      if (/^[-*+]\s+/.test(trimmed)) {
+        const items = [];
+        while (i < lines.length && /^[-*+]\s+/.test(lines[i].trim())) {
+          items.push(`<li>${formatInlineMd(lines[i].trim().replace(/^[-*+]\s+/, ""))}</li>`);
+          i++;
+        }
+        out.push(`<ul>${items.join("")}</ul>`);
+        continue;
+      }
+      if (/^\d+\.\s+/.test(trimmed)) {
+        const items = [];
+        while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+          items.push(`<li>${formatInlineMd(lines[i].trim().replace(/^\d+\.\s+/, ""))}</li>`);
+          i++;
+        }
+        out.push(`<ol>${items.join("")}</ol>`);
+        continue;
+      }
+      const plines = [];
+      while (i < lines.length) {
+        const t = lines[i].trim();
+        if (!t || /^([-*_]){3,}$/.test(t) || /^#{1,4}\s+/.test(t) || t.startsWith(">") ||
+            /^[-*+]\s+/.test(t) || /^\d+\.\s+/.test(t) ||
+            (t.includes("|") && i + 1 < lines.length && isTableSep(lines[i + 1]))) break;
+        plines.push(formatInlineMd(t));
+        i++;
+      }
+      if (plines.length) out.push(`<p>${plines.join("<br>")}</p>`);
+    }
+    return out.join("");
+  }
+
   function mount(options) {
-    const {root, players, matches, avatarHtml} = options;
+    const {root, players, matches, avatarHtml, biographies = [], bioBgMap = {}} = options;
+    const bioById = new Map((Array.isArray(biographies) ? biographies : []).filter(x => x && x.id).map(x => [x.id, x]));
+    const getBioBg = playerId => {
+      if (!playerId || !bioBgMap || typeof bioBgMap !== "object") return "";
+      const url = bioBgMap[playerId];
+      return (typeof url === "string" && /^assets\/bio-bg\/p_[a-f0-9]{24}\.webp(?:\?v=\d+)?$/.test(url)) ? url : "";
+    };
     const state = {id:null, view:"overview", hero:"all", result:"all", page:1, query:"", sort:"", dir:"desc"};
     let current = null;
     root.innerHTML = `<div class="rp-layout"><aside class="rp-directory"><label for="profileSearch">玩家资料 <span>${players.length} 人</span></label>
@@ -176,8 +279,18 @@
       if (activeEl && typeof activeEl.scrollIntoView === "function") activeEl.scrollIntoView({ block: "nearest", inline: "center" });
     }
     root.querySelector("#profileSearch").addEventListener("input", e => { state.query = e.target.value; directory(); });
+    function getBio(playerId) { return bioById.get(playerId) || null; }
+    function calDeltaBadge(regMmr, calMmr) {
+      if (regMmr == null || calMmr == null) return "";
+      const diff = calMmr - regMmr;
+      const cls = diff > 0 ? "up" : diff < 0 ? "down" : "flat";
+      const label = diff > 0 ? `+${diff}` : diff < 0 ? String(diff) : "持平";
+      return `<span class="rp-bio-delta ${cls}">${esc(label)}</span>`;
+    }
     function profileHeader(profile) {
       const p = profile.player;
+      const bio = getBio(p.id);
+      const calMmr = bio && typeof bio.calibrated_mmr === "number" && Number.isFinite(bio.calibrated_mmr) ? bio.calibrated_mmr : null;
       const modeLabels = { balanced: "标准均衡", inhouse: "对黑实战", ladder: "天梯主导" };
       const modeKey = Object.prototype.hasOwnProperty.call(modeLabels, p.ratingMode) ? p.ratingMode : "balanced";
       const modeName = modeLabels[modeKey];
@@ -186,8 +299,11 @@
       const ratingSub = hasModes
         ? `均衡 ${number(p.modes.balanced.rating,1)} / 实战 ${number(p.modes.inhouse.rating,1)} / 天梯 ${number(p.modes.ladder.rating,1)} · 登记 MMR ${p.mmrNum == null ? "未登记" : number(p.mmrNum)}`
         : `登记 MMR ${p.mmrNum == null ? "未登记" : number(p.mmrNum)}`;
+      const calChip = calMmr != null
+        ? `<a class="rp-cal-chip" href="#bio=${encodeURIComponent(p.id)}" title="${esc("内战战力校准估值 · 登记 MMR " + (p.mmrNum == null ? "未登记" : p.mmrNum) + " · 点击前往《对黑人物志》")}">校准 MMR ${number(calMmr)}</a>`
+        : "";
       return `<header class="rp-header"><div class="rp-person">${avatarHtml(p)}<div><div class="rp-eyebrow">PLAYER PROFILE · 练习赛档案</div><h2>${esc(p.name)}</h2>
-        <div class="rp-header-meta"><span>${esc(p.role)}</span>${p.provisional ? '<span class="rp-status">评分暂定</span>' : ""}${p.identity_status === "unresolved" ? '<span class="rp-status">身份待确认</span>' : ""}<span>最近出场 ${esc(profile.lastSeen)}</span></div></div></div>
+        <div class="rp-header-meta"><span>${esc(p.role)}</span>${calChip}${p.provisional ? '<span class="rp-status">评分暂定</span>' : ""}${p.identity_status === "unresolved" ? '<span class="rp-status">身份待确认</span>' : ""}<span>最近出场 ${esc(profile.lastSeen)}</span></div></div></div>
         <div class="rp-rating"><small>${esc(ratingLabel)}</small><strong>${number(p.rating,1)}</strong><span>${esc(ratingSub)}</span></div></header>
       <p class="rp-scope">数据范围：本项目已录入的 ${profile.games} 场练习赛 · 昵称取最新比赛记录，固定别名优先 · 非完整天梯战绩</p>
       <div class="rp-kpis">
@@ -199,9 +315,58 @@
         <div><small>英雄池 / 称号</small><strong>${profile.heroes.length}<em> / ${Object.values(profile.honors).reduce((a,b)=>a+b,0)}</em></strong><span>使用英雄数 / 获得称号次数</span></div>
       </div>`;
     }
+    function bioCardHtml(profile, full = false) {
+      const bio = getBio(profile.player.id);
+      const b = bio && bio.biography;
+      const calMmr = bio && typeof bio.calibrated_mmr === "number" && Number.isFinite(bio.calibrated_mmr) ? bio.calibrated_mmr : null;
+      if (!b || !b.text) {
+        const reason = profile.games < 10
+          ? `当前仅录入 ${profile.games} 场比赛，满 10 场后解锁《人物传记》与内战校准 MMR。`
+          : "暂未生成该玩家的《人物传记》。";
+        return `<section class="rp-card rp-bio-card rp-bio-locked"><div class="rp-section-head"><h3>人物传记</h3><span>${profile.games < 10 ? "样本不足（" + profile.games + "/10 场）" : "待更新"}</span></div><p class="rp-muted" style="margin:0">${esc(reason)}</p></section>`;
+      }
+      const tags = (Array.isArray(b.tags) ? b.tags : []).map(t => `<span class="rp-bio-tag">${esc(t)}</span>`).join("");
+      const headRight = full
+        ? (calMmr != null ? `<span class="rp-bio-mmr">内战校准 MMR <b>${number(calMmr)}</b>${calDeltaBadge(profile.player.mmrNum, calMmr)}</span>` : "")
+        : `<span class="rp-bio-head-right">${calMmr != null ? `<span class="rp-bio-mmr">校准 <b>${number(calMmr)}</b></span>` : ""}<a href="#bio=${encodeURIComponent(state.id)}">前往对黑人物志 →</a></span>`;
+      const mmrStrip = full && calMmr != null
+        ? `<div class="rp-bio-mmr-strip"><div><small>天梯登记 MMR</small><strong>${profile.player.mmrNum == null ? "未登记" : number(profile.player.mmrNum)}</strong></div><div class="rp-bio-arrow" aria-hidden="true">→</div><div><small>内战校准 MMR</small><strong>${number(calMmr)}</strong>${calDeltaBadge(profile.player.mmrNum, calMmr)}</div></div>`
+        : "";
+      const bgUrl = getBioBg(profile.player.id);
+      if (bgUrl) {
+        return `<section class="rp-card rp-bio-card rp-bio-has-art ${full ? "rp-bio-full" : ""}">
+          <div class="rp-bio-art-stage">
+            <img class="rp-bio-art-img" src="${esc(bgUrl)}" alt="" loading="lazy">
+            <div class="rp-bio-art-scrim" aria-hidden="true"></div>
+            <div class="rp-bio-art-overlay">
+              <div class="rp-section-head"><h3>人物传记</h3>${headRight}</div>
+              ${b.title ? `<h4 class="rp-bio-title">${esc(b.title)}</h4>` : ""}
+              ${tags ? `<div class="rp-bio-tags">${tags}</div>` : ""}
+            </div>
+          </div>
+          <div class="rp-bio-art-body">
+            <p class="rp-bio-text">${esc(b.text)}</p>
+            ${mmrStrip}
+          </div>
+        </section>`;
+      }
+      return `<section class="rp-card rp-bio-card ${full ? "rp-bio-full" : ""}">
+        <div class="rp-section-head"><h3>人物传记</h3>${headRight}</div>
+        ${b.title ? `<h4 class="rp-bio-title">${esc(b.title)}</h4>` : ""}
+        ${tags ? `<div class="rp-bio-tags">${tags}</div>` : ""}
+        <p class="rp-bio-text">${esc(b.text)}</p>
+        ${mmrStrip}
+      </section>`;
+    }
+    function bioView(profile) {
+      const bio = getBio(profile.player.id);
+      const card = bioCardHtml(profile, true);
+      if (!bio || !bio.content) return card;
+      return card + `<section class="rp-card rp-analysis-card"><div class="rp-section-head"><h3>深度战力剖析</h3><span>基于已录入对黑数据与同位置横评</span></div><div class="rp-md">${renderMarkdown(bio.content)}</div></section>`;
+    }
     function overview(profile) {
       const last = profile.records.slice(0,10);
-      return `<div class="rp-overview"><div><section class="rp-card"><div class="rp-section-head"><h3>近期状态</h3><span>最近 ${last.length} 场</span></div>
+      return `<div class="rp-overview"><div>${bioCardHtml(profile, false)}<section class="rp-card"><div class="rp-section-head"><h3>近期状态</h3><span>最近 ${last.length} 场</span></div>
         <div class="rp-form">${last.map(r=>`<a href="${matchHref(r.match.id)}" class="${resultClass(r)}" title="${esc((r.player.hero_zh || r.player.hero) + " · " + r.match.date + " · " + resultLabel(r))}">${r.won === null ? "?" : r.won ? "W" : "L"}</a>`).join("") || '<p class="rp-empty">暂无比赛</p>'}</div>
         <p class="rp-muted">从左至右为最新到最早，点击可查看对局。</p></section>
         <section class="rp-card"><div class="rp-section-head"><h3>最近比赛</h3><a href="${playerHref(state.id).replace("view=overview","view=matches")}">全部比赛 →</a></div>${matchesTable(profile.records,5)}</section></div>
@@ -275,7 +440,7 @@
         return;
       }
       detail.innerHTML = profileHeader(current) + `<nav class="rp-tabs" aria-label="玩家资料分类">${Object.entries(VIEWS).map(([key,name])=>`<a href="#player=${encodeURIComponent(state.id)}&view=${key}" class="${state.view===key ? "active" : ""}" ${state.view===key ? 'aria-current="page"' : ""}>${name}</a>`).join("")}</nav>
-        <div id="profileContent">${state.view==="heroes" ? `<section class="rp-card"><div class="rp-section-head"><h3>英雄使用记录</h3><span>按出场次数排序</span></div>${heroTable(current.heroes)}</section>` : state.view==="matches" ? matchesView(current) : state.view==="peers" ? relationsView(current) : state.view==="opponents" ? relationsView(current,true) : overview(current)}</div>`;
+        <div id="profileContent">${state.view==="bio" ? bioView(current) : state.view==="heroes" ? `<section class="rp-card"><div class="rp-section-head"><h3>英雄使用记录</h3><span>按出场次数排序</span></div>${heroTable(current.heroes)}</section>` : state.view==="matches" ? matchesView(current) : state.view==="peers" ? relationsView(current) : state.view==="opponents" ? relationsView(current,true) : overview(current)}</div>`;
       detail.querySelectorAll("#profileHero, #profileResult").forEach(select=>select.addEventListener("change",()=>{
         state.hero=detail.querySelector("#profileHero").value; state.result=detail.querySelector("#profileResult").value; state.page=1; updateHash();
       }));
@@ -310,5 +475,5 @@
       get id() { return state.id; }
     };
   }
-  return {buildProfile, buddyMarks, heroStats, peerStats, opponentStats, filterRecords, average, kda, heroImage, itemIcons, mount};
+  return {buildProfile, buddyMarks, heroStats, peerStats, opponentStats, filterRecords, average, kda, heroImage, itemIcons, renderMarkdown, mount};
 });
