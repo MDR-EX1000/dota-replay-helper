@@ -778,9 +778,7 @@ function renderPlayers() {
   });
   updateBar();
 }
-function toggle(name) {
-  if (state.selected.has(name)) state.selected.delete(name);
-  else if (state.selected.size < 10) state.selected.add(name);
+function clearRollResults() {
   if (state.results.length) {
     state.results = [];
     state.resultsHtml = "";
@@ -789,6 +787,11 @@ function toggle(name) {
     $("results").innerHTML = '<div class="empty">名单已变更，请重新 Roll。</div>';
     updateAIAction();
   }
+}
+function toggle(name) {
+  if (state.selected.has(name)) state.selected.delete(name);
+  else state.selected.add(name);
+  clearRollResults();
   renderPlayers();
 }
 function updateBar() {
@@ -802,9 +805,10 @@ function updateBar() {
     ? ReplayRoll.formatSelectionHint(selectedPlayers)
     : (n > 10 ? `（已选 ${n} 人，请反选掉 ${n - 10} 人）` : `（还差 ${10 - n} 人）`);
 }
-$("clear").onclick = () => { state.selected.clear(); renderPlayers(); };
+$("clear").onclick = () => { state.selected.clear(); clearRollResults(); renderPlayers(); };
 $("top10").onclick = () => {
   state.selected = new Set(PLAYERS.slice(0, 10).map(p => p.id));
+  clearRollResults();
   renderPlayers();
 };
 
