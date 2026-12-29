@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import deploy_tcb
+import deploy_gcp
 import make_match_data
 import make_web
 import steam_profiles as steam
@@ -15,9 +15,7 @@ from test_features import match
 
 class SteamProfiles(unittest.TestCase):
     def setUp(self):
-        test_root = Path(__file__).resolve().parents[1]/"cloudrun_test"/"profile-tests"
-        test_root.mkdir(parents=True, exist_ok=True)
-        self.temp = tempfile.TemporaryDirectory(dir=str(test_root))
+        self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.cache = Path(self.temp.name)/"steam_profiles.json"
         self.game = match()
@@ -132,8 +130,7 @@ class SteamProfiles(unittest.TestCase):
         destination.mkdir()
         target = destination/steam.CACHE_NAME
         target.write_bytes(before)
-        with patch.object(deploy_tcb, "STATE_DIR", str(destination)), patch.object(deploy_tcb, "JSON_DIR", str(source)):
-            deploy_tcb.sync_state()
+        deploy_gcp.sync_state(["1234567890"], state)
         self.assertEqual(target.read_bytes(), before)
 
     def test_cache_merge_preserves_newer_entry(self):

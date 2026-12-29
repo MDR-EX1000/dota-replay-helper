@@ -1,87 +1,40 @@
-# 发布准备与交接
+# GCE 发布与维护
 
-本文只说明准备和验收，不代表已取得腾讯云权限或已经发布。
+当前地址为 [对黑助手](https://34-94-118-19.sslip.io:8443/)。`http://34.94.118.19/` 会跳转到该地址。443 留给已有服务。公网地址若改变，需同步调整 `gcp.json`、Nginx 和证书。先在 GCE 核对外部 IP 是否保留。
 
-## 分支交付与新环境复现
+## 本地发布
 
-本次只提交功能源码、测试和文档。合并分支不会自动替换正式网页；维护者需要在自己的环境使用完整原始数据重新生成 `docs/`，并更新上传服务镜像。
+- Windows 双击 `一键发布到GCP.bat`。其他环境运行 `bash deploy.sh` 或 `python3 deploy_gcp.py`。
+- 本机需要 Python 3.8+、OpenSSH、已验证主机密钥的 SSH 别名 `gcp-pro`。服务器需要 Python 3、rsync、Node、flock、现有项目目录及免交互 sudo。本地扫描新录像需要 Windows 解析器 `mantatool/parse.exe` 及对应的 manta 源码。
+- `python release_preflight.py` 只做离线检查。`python deploy_gcp.py --dry-run` 在本机构建并校验公开文件。`--pull-only` 只拉回线上比赛和头像缓存。`--no-avatar-refresh` 跳过 Steam 请求。
+- `一键打开网页.bat` 在 `state/preview/` 生成本地预览，关闭 AI 和上传。私有目录不能作为公网网站目录。
 
-下文“已完成”记录的是开发机验收状态。新克隆的仓库不包含录像、原始比赛 JSON、Steam Key、头像缓存、解析器二进制、manta 源码或 `.local-tools/`。请按 README 准备解析器和依赖，按需运行工具安装脚本，并在本机配置自己的密钥。空的私有配置文件也不会随 Git 交付。
+发布脚本先核对 GCE 上的比赛指纹，补回网页上传的比赛，再扫描本机、生成统计和网页。双端同时改动同一比赛会中止。保留本地 `json/`、`state/` 备份，再对比 GCE 上的对应文件。构建期间云端若有新比赛，重新运行发布即可。
 
-无需私有数据即可运行逻辑测试：`python -B -m unittest discover -s tests -v` 和 `node --test tests/player_profiles.test.cjs`（需安装 Python 和 Node）。两场录像预览还要求开发机所用的私有样例数据与工具就位；其他环境可用自己的解析结果替换 `--matches-dir` 路径。
+脚本通过 SSH 传输变更内容，服务端在发布锁内复查文件指纹，以 rsync 更新生成器、配置和静态站。只在固定网页目录清理过期资源，并保留 `.well-known/`。Node 入口改动时自动校验并重启对应服务。普通网页更新不重启 Nginx。Go 解析器、systemd、Nginx 配置与密钥由管理员单独维护。
 
-## 已完成的本机准备
+## 服务器布局
 
-- 已编译的 Windows 录像解析器和 manta 源码已就位。
-- 已安装项目内 Node、npm 11.6.2、CloudBase CLI 3.8.8；不改变系统 PATH。
-- Steam Key 已在本地配置，并已验证两场录像中 11 个账号的头像。
-- 身份、缺失值、称号、个人资料、队友/对手、在线图标已完成本地验证。
-- 已准备发布预检入口；预检不执行登录、云端查询、构建或上传。
-- 正式 `docs/` 的旧版 18 场产物保留；新版预览与测试数据均在忽略目录中。
+| 路径 | 用途 |
+| --- | --- |
+| `/var/www/dota-inhouse/` | 唯一公开站点目录，静态网页与 ACME 验证文件 |
+| `/opt/dota-inhouse/` | root 管理的程序、Linux 解析器和配置。docs、json、state 为兼容生成器的链接 |
+| `/var/lib/dota-inhouse/` | 私有 json、state、uploads，发布锁位于 state/.publish.lock |
+| `/etc/dota-inhouse/` | root 管理的 ai.env 与 upload.env，权限 0600 |
 
-工具和缓存存放在 `.local-tools/`，不会提交 Git。以后需要重装时运行：
+`dota-ai` 监听 127.0.0.1:9000，从 ai.env 获取 `DEEPSEEK_API_KEY`。`dota-upload` 监听 127.0.0.1:8099，从 upload.env 获取 `UPLOAD_CODE`，可设置 `STEAM_WEB_API_KEY`。切换服务器前备份私有数据及配置，恢复后核验场次、头像缓存、解析器执行权限和服务账户写权限。
 
-```powershell
-python tools/setup_local_tools.py
-.\tcb.cmd --version
-.\npm.cmd --version
+## 运维核对
+
+- 站点配置位于 `deploy/nginx/`，服务位于 `deploy/systemd/`。任何 Nginx 配置更改都用 `sudo nginx -t && sudo systemctl reload nginx` 生效。保留 TCP 80 的 ACME 验证和 TCP 8443 的 HTTPS。
+- Certbot 通过 `certbot.timer` 自动续签。验证命令为 `sudo certbot renew --cert-name 34-94-118-19.sslip.io --dry-run --run-deploy-hooks`。成功钩子见 `deploy/renew-dota-inhouse.sh`。
+- 检查 `systemctl is-active nginx dota-ai dota-upload certbot.timer`、`curl -fsS http://127.0.0.1:8099/health` 及公网 `/api/upload/health`。页面的 `MATCH_COUNT` 应与服务一致。
+- 以后切换域名时，调整公开网址、证书、续签钩子和 Nginx 域名。浏览器继续通过同源路径访问两个 API。若接入代理，仅信任代理方公布的地址段提供的客户端 IP。
+- GCP Billing 可设置 5–10 美元的预算提醒。提醒没有停机或封顶功能，DeepSeek 用量另行计费。上线后用中国大陆手机网络关闭代理测试实际加载速度。
+
+## 回归测试
+
+```sh
+python -B -m unittest discover -s tests
+node --test tests/player_profiles.test.cjs tests/roll_engine.test.cjs tests/roll_ai.test.cjs
 ```
-
-项目的发布、同步和构建脚本会优先使用项目内 CLI，未安装时自动回退全局。PowerShell 中可直接使用 `./tcb.cmd` / `./npm.cmd`。
-
-## 现在可以运行的检查
-
-执行：
-
-```powershell
-python -B release_preflight.py --local-only
-```
-
-`--local-only` 只按本机准备情况返回退出码，但仍列出等待交接的项目。完整检查为 `python -B release_preflight.py`；交接项缺失时退出码为 2，这是“尚未就绪”，不是程序异常。
-
-报告写入 `cloudrun_test/release_readiness.json`，只记录状态和比赛文件信息，不记录 Key 或上传口令。检查通过只能说明本地前提满足，不能代替云端权限验证及线上最新数据核验。
-
-可依次运行本机检查、Python/前端测试，并重建两场样例预览。这些检查不会修改系统设置，也不会请求 Steam 头像接口。
-
-## 请朋友提供
-
-| 内容 | 要求与本地位置 |
-|---|---|
-| 完整比赛 JSON | 含 SteamID 的原始 `match_*.json`，放仓库根目录下的 `json/`；不能只给公开的 `matches.js` |
-| 数据清单 | 最好同时提供当前 `state/index.json`，用于与本地公开基线一起核对遗漏比赛 |
-| 可用录像 | 有的话保留在 `replay/` 或指定目录；用于 schema 3 重解析，不要求为了界面先找齐全部录像 |
-| 最新玩家配置 | `aliases.json`、`mmr.json`、`baselines.json`、`legacy_identities.json`，以及存在的话 `roles.json` |
-| 环境信息 | 环境 ID、地域、网站域名、上传服务名；核对 `cloudbase.json`，上传服务名可用 `upload_service_name` 指定，默认 `dota-upload` |
-| 项目 CloudBase API Key | 填入 `cloudbase.apikey`；现有上传服务使用它自动发布，构建部署时也使用它登录 |
-| 腾讯云 SecretId/SecretKey | 若使用这种登录方式，填入 `cloudbase.secret.json`。仅使用项目 CloudBase Key 时可以留空，脚本支持该 Key 登录 |
-| 当前上传口令 | 填入 `upload_code.txt`，或设置 `UPLOAD_CODE`；必须与朋友确认，构建不再使用默认口令 |
-
-三个凭据/口令文件已经准备为空文件或空配置，均被 Git 忽略。不要将实际值写入 README、提交记录或聊天。Steam Key 已有，无需重复提供；这次没有修改 AI 云函数，不需要为本轮更新重新提供 DeepSeek Key。
-
-## 拿到资料后的顺序
-
-1. 先核对环境及服务名，确认 Key 类型和授权范围；由操作者在本机完成登录。再只读核对线上最新比赛清单，并备份线上 `state/`、`docs/` 和当前服务版本。
-2. 将全部原始 JSON 和最新配置放到正确位置。不要把 `json/feature_validation/` 中的两场验证数据当成全部数据；预检会发现相对公开基线的缺失。
-3. 运行 `python -B release_preflight.py`，先解决原始数据和配置问题。只有旧 schema 2 的字段来源会提示，原始数字 ID、比赛结构或文件 ID 有问题则不能通过数据检查。
-4. 用全量数据重新生成正式 `docs/`（不加 `--local-preview`），验收比赛数、玩家归并、评分、个人资料和称号。正式产物不能直接复制两场预览，预览关闭了上传和 AI。
-5. 运行测试并再次预检。约定发布窗口，期间避免朋友同时发布和上传。
-6. 在明确批准发布后，更新云端上传服务镜像与静态页面，再验证真实上传、解析、去重、头像更新、页面路由和最终比赛数。
-
-构建器默认数据根目录已改为当前项目，仍建议首次显式指定：
-
-```powershell
-# 只组装本地构建目录；要求全量数据和明确上传口令，不会部署。
-python build_cloudrun.py --data-root .
-```
-
-构建目录包含私有服务配置，已被 Git 忽略。空数据、不完整基线、错误比赛结构或未配置上传口令时，构建会在删除旧构建目录前停止。实际云端部署需要额外的 `--deploy`，本轮没有执行。
-
-## 本轮验证命令
-
-```powershell
-python -B -m unittest discover -s tests -v
-.\.local-tools\node.exe --test tests/player_profiles.test.cjs
-python -B make_web.py --matches-dir json/feature_validation --output-dir cloudrun_test/preview --local-preview --no-avatar-refresh
-```
-
-当前本地原始数据根目录仍为空，等待完整数据、腾讯云凭据及线上上传口令。功能测试通过不等同于已完成云端联调。

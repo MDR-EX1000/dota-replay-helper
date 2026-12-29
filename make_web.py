@@ -16,6 +16,7 @@
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -150,6 +151,10 @@ TEMPLATE = r"""<!DOCTYPE html>
   <button class="tab" data-tab="upload">上传录像</button>
   <button class="tab" data-tab="rules">规则说明</button>
 </nav>
+<div id="matchLoading" role="status" hidden>
+  <span>正在加载比赛明细…</span>
+  <button type="button" class="ghost" hidden>重新加载</button>
+</div>
 
 <section id="pane-stats" class="pane active">
   <div class="bio-spotlight" id="bioSpotlight"></div>
@@ -398,7 +403,6 @@ TEMPLATE = r"""<!DOCTYPE html>
   </div>
 </aside>
 
-<script src="data/matches.js?v=__DATA_VER__"></script>
 <script src="data/biographies.js?v=__BIO_VER__"></script>
 <script src="player_profiles.js?v=__PROFILE_VER__"></script>
 <script src="roll_engine.js?v=__APP_VER__"></script>
@@ -406,7 +410,8 @@ TEMPLATE = r"""<!DOCTYPE html>
 const PLAYERS = __DATA__;
 const HERO_STATS = __HEROES__;
 const MATCH_COUNT = __MATCHES__;
-const MATCHES = (window.MATCH_DATA && window.MATCH_DATA.matches) || [];
+const MATCH_DATA_URL = "data/matches.js?v=__DATA_VER__";
+const MATCHES = [];
 const BIOGRAPHIES = Array.isArray(window.BIOGRAPHIES_DATA) ? window.BIOGRAPHIES_DATA : [];
 const BIO_BG_MAP = (window.BIO_BG_MAP && typeof window.BIO_BG_MAP === "object") ? window.BIO_BG_MAP : {};
 const AI_ENDPOINT = __AI_ENDPOINT__;
@@ -420,12 +425,12 @@ const UPLOAD_HINT = __UPLOAD_HINT__;
 
 
 def _asset_ver(names):
-    mtimes = [
-        os.path.getmtime(os.path.join(DOCS_DIR, name))
-        for name in names
-        if os.path.isfile(os.path.join(DOCS_DIR, name))
-    ]
-    return str(int(max(mtimes))) if mtimes else "0"
+    digest = hashlib.sha256()
+    for name in names:
+        path = os.path.join(DOCS_DIR, name)
+        with open(path, "rb") as fp:
+            digest.update(fp.read())
+    return digest.hexdigest()[:16]
 
 
 def load_hero_stats(data_path):
@@ -451,7 +456,6 @@ def build_biographies_js(src_json_path, dst_js_path, bg_dir=None):
         except (OSError, json.JSONDecodeError):
             items = []
     bg_map = {}
-    max_mtime = os.path.getmtime(src_json_path) if os.path.isfile(src_json_path) else 0
     if bg_dir and os.path.isdir(bg_dir):
         for fname in sorted(os.listdir(bg_dir)):
             if not fname.endswith(".webp"):
@@ -459,17 +463,12 @@ def build_biographies_js(src_json_path, dst_js_path, bg_dir=None):
             pid = fname[:-5]
             fpath = os.path.join(bg_dir, fname)
             if os.path.isfile(fpath):
-                mt = os.path.getmtime(fpath)
-                if mt > max_mtime:
-                    max_mtime = mt
-                bg_map[pid] = f"assets/bio-bg/{fname}?v={int(mt)}"
+                bg_map[pid] = f"assets/bio-bg/{fname}?v={_asset_ver([fpath])}"
     os.makedirs(os.path.dirname(dst_js_path), exist_ok=True)
-    with open(dst_js_path, "w", encoding="utf-8") as fp:
+    with open(dst_js_path, "w", encoding="utf-8", newline="\n") as fp:
         fp.write("window.BIOGRAPHIES_DATA = " + script_json(items) + ";\n")
         fp.write("window.BIO_BG_MAP = " + script_json(bg_map) + ";\n")
-    if max_mtime > 0:
-        return str(int(max_mtime))
-    return str(int(os.path.getmtime(dst_js_path))) if os.path.isfile(dst_js_path) else "0"
+    return _asset_ver([os.path.abspath(dst_js_path)])
 
 
 def render_page(players, match_count, ai_endpoint, upload_endpoint, upload_hint, data_ver, updated_at=None,
@@ -512,19 +511,17 @@ def main():
     ai_endpoint = ""
     upload_endpoint = ""
     upload_hint = "口令见群公告，或向群主索要。"
-    try:
-        with open(os.path.join(REPLAY_ROOT, "cloudbase.json"), encoding="utf-8") as fp:
+    if not args.local_preview:
+        with open(os.path.join(REPLAY_ROOT, "gcp.json"), encoding="utf-8") as fp:
             conf = json.load(fp)
-        ai_endpoint = conf.get("ai_endpoint", "")
-        upload_endpoint = conf.get("upload_endpoint", "")
+        ai_endpoint = conf["ai_endpoint"]
+        upload_endpoint = conf["upload_endpoint"]
         upload_hint = conf.get("upload_hint", upload_hint)
-    except (OSError, json.JSONDecodeError):
-        pass
     if args.local_preview:
         ai_endpoint = upload_endpoint = ""
         upload_hint = "本地预览：云端上传和 AI 接口已关闭。"
     data_path = os.path.join(output_dir, "data", "matches.js")
-    data_ver = str(int(os.path.getmtime(data_path))) if os.path.isfile(data_path) else "0"
+    data_ver = _asset_ver([data_path])
     bio_json_path = os.path.join(DOCS_DIR, "data", "biographies.json")
     bio_bg_dir = os.path.join(DOCS_DIR, "assets", "bio-bg")
     bio_js_path = os.path.join(output_dir, "data", "biographies.js")

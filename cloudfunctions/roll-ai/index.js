@@ -10,7 +10,7 @@ const RATE_LIMIT = 10;
 const RATE_WINDOW_MS = 60 * 1000;
 const hits = new Map();
 
-// CORS 由 CloudBase HTTP 网关统一注入；函数不要再返回 *，否则会重复。
+// 通过 Nginx 同源访问，不返回跨域许可。
 const CORS_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8'
 };
@@ -320,7 +320,7 @@ if (require.main === module) {
   });
 
   const port = Number(process.env.PORT) || 9000;
-  server.listen(port, () => {
+  server.listen(port, process.env.HOST || '127.0.0.1', () => {
     console.log(`roll-ai listening on ${port}`);
   });
 }

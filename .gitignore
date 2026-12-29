@@ -59,3 +59,7 @@ state/
 
 # Project-local Node/npm/CloudBase CLI and install cache
 .local-tools/
+
+# Service credentials
+*.env
+.env.*

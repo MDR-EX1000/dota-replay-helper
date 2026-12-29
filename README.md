@@ -5,9 +5,7 @@
 
 已加入玩家个人资料、英雄统计、账号身份修正、缺失数据处理、单场称号和 Steam 头像。完整变更、数据口径和验收方式见 [本轮改动说明](CHANGELOG.md)。当前版本为 v0.1.1。
 
-本机工具支持项目内安装，未安装时自动回退全局 tcb/npm；交接内容、只读预检和正式发布前的顺序见 [发布准备与交接](PREPARE_RELEASE.md)。运行 `python release_preflight.py --local-only` 可查看就绪状态，不会登录或发布。
-
-也可运行 `python -B -m unittest discover -s tests` 和 `node --test tests/player_profiles.test.cjs tests/roll_engine.test.cjs tests/roll_ai.test.cjs`（或 `node --test tests/*.test.cjs`）跑测试，不会连接腾讯云或刷新 Steam 头像。
+正式网站运行在 Google Cloud GCE。双击 `一键发布到GCP.bat` 发布，或用 `bash deploy.sh`。部署目录、前置条件、证书和故障处理见 [发布说明](PREPARE_RELEASE.md)。
 
 ## 数据流
 
@@ -23,17 +21,11 @@ json/match_*.json          （本地，含 SteamID，git 忽略）
    └── make_web.py   → docs/index.html（公开网页）
                             │
                             ▼
-                     腾讯云 CloudBase
-                            │
-              浏览器 AI 对话 → CloudBase 云函数 roll-ai
-                            │
-                            ▼
-                 DeepSeek（deepseek-flash）
-
-网页「上传录像」→ 云托管 dota-upload（分片上传 + Linux 解析器）
-                            │
-                            ├── state/（比赛数据持久化，含 SteamID）
-                            └── 重建 docs/ → 自动发布静态托管
+                     GCE Nginx
+                       ├── /api/roll-ai → dota-ai → DeepSeek
+                       └── /api/upload/ → dota-upload → Linux 解析器
+                                             ├── 保存私有比赛数据
+                                             └── 重新生成公开网页
 ```
 
 ## 目录
@@ -51,21 +43,18 @@ replay/
 ├── CHANGELOG.md               # 历次改动说明与验收记录
 ├── tests/                     # 回归测试（Python unittest + player_profiles / roll_engine / roll_ai .test.cjs）
 ├── PREPARE_RELEASE.md / release_preflight.py  # 交接清单与离线发布预检
-├── tcb.cmd / npm.cmd / tools/ # 项目内工具入口（未安装时回退全局）
+├── deploy_gcp.py / deploy.sh  # 本地构建和 GCE 增量发布
+├── deploy/                    # Nginx、systemd、续签钩子和同步工具
+├── gce_publish.py             # 公开文件检查和上传后的发布逻辑
 ├── reparse_known.py           # 安全重解析已有比赛
 ├── make_name_maps.py          # 中文装备/技能名映射
 ├── item_names_zh.json / item_aliases.json / item_ids.json / item_costs.json / ability_names_zh.json
-├── deploy_tcb.py              # 腾讯云静态发布（发布前自动扫描新录像）
+├── gcp.json                   # SSH 别名、网址与同源接口
 ├── scan_new.py                # 扫描 dem/ 和 Dota 客户端重放目录，解析新增练习赛
 ├── check_dem.py               # 检查已解析比赛是否都有本地录像
-├── deploy_ai.py               # 部署 AI 云函数
-├── build_cloudrun.py          # 组装并部署上传/解析服务（云托管）
-├── sync_cloud.py              # 把网页上传的比赛同步回本地（不发布）
-├── upload_service/            # 上传/解析服务源码（Node + Dockerfile）
-├── state/                     # 云端解析服务持久化（含 SteamID，公开可读，git 忽略）
-├── cloudfunctions/roll-ai/    # DeepSeek 代理云函数
-├── cloudbaserc.example.json   # 云函数配置模板（真实配置不入库）
-├── cloudbase.json             # 环境 ID、访问域名、AI 端点
+├── upload_service/            # 分片上传及解析服务
+├── state/                     # 私有比赛副本、清单和头像缓存，Git 忽略
+├── cloudfunctions/roll-ai/    # Node.js 的 DeepSeek 代理
 ├── aliases.json               # 多账号合并（名字与 SteamID 映射）
 ├── baselines.json             # 核心/酱油表现分基准
 ├── hero_names_zh.json         # 英雄英文 key → 中文名
@@ -97,68 +86,28 @@ replay/
 | `docs/roll_engine.js` | 5v5 分队枚举、全能补位、R1–R6 审计与 AI 阵容校验引擎（UMD，供网页与 Node 测试共用） |
 | `docs/app.js` | 主界面前端交互、路由、图表渲染、AI 流式对话与分片上传逻辑 |
 | `docs/player_profiles.js` / `.css` | 玩家资料页组件与样式（UMD） |
-| `tests/player_profiles.test.cjs` / `roll_engine.test.cjs` / `roll_ai.test.cjs` | 玩家资料、分队引擎与 AI 云函数 Node 单元测试 |
-| `sync_cloud.py` | 补回网页上传的比赛到本地 `json/`，不发布 |
+| `tests/player_profiles.test.cjs` / `roll_engine.test.cjs` / `roll_ai.test.cjs` | 玩家资料、分队引擎与 AI 代理 Node 单元测试 |
+| `deploy_gcp.py --pull-only` | 补回网页上传的比赛到本地 `json/`，不发布 |
 | `make_match_data.py` | 从比赛 JSON 生成 `docs/data/matches.js` |
 | `reparse_known.py` | 只重解析已有比赛，补齐事件/经济/装备时间线 |
 | `make_name_maps.py` | 从本地 VPK 生成中文装备/技能名 |
-| `deploy_tcb.py` | 扫描新录像 → 生成 → 上传到腾讯云 CloudBase |
+| `deploy_gcp.py` | 同步比赛、构建网页并增量发布至 GCE |
 | `scan_new.py` | 扫描 `dem/` 和 Dota 客户端重放目录，解析新增练习赛并写入 `json/` |
 | `check_dem.py` | 检查已解析比赛是否都有本地 `.dem`，可报告并复制 D 盘可找回的录像 |
-| `deploy_ai.py` | 部署 `roll-ai` 云函数，写入 AI 端点并重新发布网页 |
 | `cloudfunctions/roll-ai/` | DeepSeek 代理：对话、工具调用、限流 |
-| `cloudbase.json` | 环境 ID、访问域名、AI/上传端点，可选 `upload_service_name` |
+| `gcp.json` | 访问地址、SSH 别名、AI 与上传端点 |
 | `aliases.json` | 同一玩家多账号合并配置 |
 | `baselines.json` | 核心 / 酱油的表现分基准值，可分别调整 |
 | `mmr.json` | 玩家 MMR 登记；未登记按默认 2000 显示 |
 | `mantatool/parse.go` | 重放解析器（Go + manta），输出 JSON |
 | `一键打开网页.bat` | 重新生成并打开网页 |
-| `一键发布到腾讯云.bat` | 生成网页并上传到腾讯云 CloudBase |
+| `一键发布到GCP.bat` | 拉回新增比赛、扫描本机、验证并发布 |
 
-## 一键发布到腾讯云
+## 一键发布到 GCP
 
-双击：
+本机先运行 `python release_preflight.py` 检查依赖。双击 `一键发布到GCP.bat` 或运行 `python deploy_gcp.py`。只想构建和检查时运行 `python deploy_gcp.py --dry-run`。只同步比赛和头像缓存时运行 `python deploy_gcp.py --pull-only`。
 
-```
-一键发布到腾讯云.bat
-```
-
-它会：
-
-1. 扫描 Dota `replays` 目录最近 7 天的新 `.dem`
-2. 只解析新增的练习赛；**已经解析过的会跳过**
-   - `scan_state.json` 记录文件大小/修改时间
-   - 即使状态文件丢失，只要 `json/match_*.json` 已存在也不会重复解析
-3. 重新生成统计和网页
-4. 上传到 CloudBase 静态托管
-
-发布前默认扫描两个重放目录：
-
-1. `C:/Users/admin/Desktop/replay/dem`：长期维护的本地录像
-2. Dota 客户端的 `game/dota/replays`（D 盘）：自动发现客户端新下载的录像
-
-只扫描 `dem/`：`python scan_new.py --no-d`；用环境变量 `DOTA_REPLAY_DIR` 可覆盖为自定义目录（多个用 `;` 分隔）。
-
-检查录像完整性：
-
-```
-python check_dem.py
-python check_dem.py --copy-from-d   # 把 D 盘能找回的缺失录像复制到 dem/
-```
-
-前置条件：
-
-- 已执行过 `tcb login`，或配置了 `cloudbase.secret.json` 自动登录
-- CloudBase 环境已开通静态网站托管
-- `cloudbase.json` 中的 `env_id` 对应环境
-
-当前访问地址：
-
-```
-https://unhappy-grouse-d3gsbs7inb2cb10d6-1514393073.tcloudbaseapp.com/
-```
-
-默认域名不需要备案；绑定自己的域名需要 ICP 备案。
+网页上传和本地发布共用一把文件锁。若本地和线上都修改了同一场比赛，发布会中止，双方版本都会保留。明确采用哪一版后再发布。
 
 ## 比赛明细
 
@@ -239,8 +188,8 @@ Go 解析器输出 schema 3：未读到的数值保留 `null`，并记录 `data_
 
 ```powershell
 .\mantatool\parse.exe --out .\json\feature_validation .\replay\9064327315.dem .\replay\9064411460.dem
-python make_web.py --matches-dir json/feature_validation --output-dir cloudrun_test/preview --local-preview
-python -m http.server 8765 --bind 127.0.0.1 --directory cloudrun_test/preview
+python make_web.py --matches-dir json/feature_validation --output-dir state/preview --local-preview
+python -m http.server 8765 --bind 127.0.0.1 --directory state/preview
 ```
 
 浏览器访问 `http://127.0.0.1:8765/#match=9064411460`。`--local-preview` 清空云端上传和 AI 接口，仅生成本地静态文件；不会推送、发布，也不会覆盖已跟踪的 `docs/` 历史数据。无有效比赛时生成器会保留现有页面并退出。解析器需先按 `mantatool/go.mod` 的本地 manta 依赖完成构建。
@@ -255,7 +204,7 @@ python -m http.server 8765 --bind 127.0.0.1 --directory cloudrun_test/preview
 
 `state/steam_profiles.json` 保存公开玩家标识、Steam CDN 头像 URL、同步时间和录像内容指纹，不保存 Key、SteamID 或 Steam 返回的其他个人资料。同步失败时保留原缓存，不阻断比赛处理；没有头像或图片加载失败时显示昵称首字。部分账号未返回头像时会保留已有头像，并在下次页面生成时重试未完成的同步。
 
-本地与云端同步会保留头像缓存。将来部署上传服务时，可设置服务端环境变量 `STEAM_WEB_API_KEY`；现有构建脚本也支持从本地配置读取 Key 写入私有镜像的 `secrets.json`。当前只进行本地验证，不会自动部署。
+本地发布时从环境或 `steam.secret.json` 读取 Steam Key。上传服务可在私有的 `upload.env` 配置 `STEAM_WEB_API_KEY`。无 Key 时沿用头像缓存。
 
 如需在生成页面时禁止查询 Steam 头像 API，添加 `--no-avatar-refresh`；浏览器仍按需加载在线图片。`--local-preview` 关闭云端上传和 AI 接口，头像同步仍遵循录像变化规则。
 
@@ -287,47 +236,8 @@ Roll 出结果后，页面底部会出现「交互式匹配改进」。打开后
 约束：
 
 - 只调整当前已选的 10 人，不换人；系统提示词已同步玩家定位/全能与核心率、R2 全能补位规则及 R6 后两名分开规则
-- 模型 `deepseek-flash`，通过 CloudBase 云函数 `roll-ai` 代理调用
-- DeepSeek Key 只存在云函数环境变量，网页和 git 中都看不到
-- 页面公开，任何人拿到链接都能使用；云函数有限流（**每 IP 每分钟 10 次**）、请求体上限 **64KB**、最多 **24 条消息**和单次回复 **3000 tokens** 上限
-
-部署 / 更新 AI 后端：
-
-```
-python deploy_ai.py
-```
-
-它会从 `~/.claude/settings.json` 读取当前 DeepSeek Key，部署云函数，更新 `ai_endpoint` 并重新发布网页。真实配置写入本地的 `cloudbaserc.json`（已在 `.gitignore`）。
-
-## 发布路径
-
-两条路径都会更新同一份线上数据，可以混用：
-
-| 路径 | 入口 | 做什么 |
-|---|---|---|
-| 本地发布 | `一键发布到腾讯云.bat`（`deploy_tcb.py`） | 扫描 `dem/` → 解析新练习赛 → 先从云端补回网页上传的比赛 → 生成统计/网页 → 上传 `state/` + `docs/` |
-| 网页上传 | 网页「上传录像」Tab | 分片上传 → 云端解析 → 自动生成并发布，同时更新云端 `state/` |
-
-- 网页上传过的比赛只存在云端 `state/`；本地发布前会自动把它们补回 `json/`（不覆盖本地原始文件），所以不会把线上数据覆盖丢。
-- 改了 `make_web.py` / `stats.py` / `hero_stats.py` 或 `docs/` 前端样式脚本后，除了本地发布，还要执行 `python build_cloudrun.py --deploy`
-  更新云托管镜像——网页上传是用镜像里的脚本重新生成页面的，否则会发布回旧逻辑。
-- 改了 `mmr.json` / `aliases.json` / `baselines.json` / 英雄物品映射等配置也一样：本地发布后，
-  云端会检测到配置哈希与镜像不一致，**拒绝网页上传发布**并提示先更新镜像。
-  这是防止网页上传用旧配置覆盖你的修改；更新镜像后自动恢复。
-- 两边发布前都会重新读取云端 `state/index.json`；如果对方刚发布了新比赛，会中止并要求重试，
-  避免旧数据后写入覆盖新比赛。
-- 本地发布和网页上传都只接收练习赛，并按比赛 ID 去重。
-- 只生成不发布：`python stats.py` / `一键打开网页.bat`；只部署 AI：`python deploy_ai.py`（它最后也会走一次 `deploy_tcb.py`）。
-
-### 本地同步
-
-网页上传只写云端 `state/`。以下时机会自动补回本地 `json/`：
-
-- `一键发布到腾讯云.bat`：发布前同步
-- `一键打开网页.bat`：先生成统计，同步失败会跳过并继续
-- 手动：`python sync_cloud.py`
-
-同步只补本地缺失的比赛，不覆盖本地已有的原始 JSON，也不会自动发布。
+- GCE 的 `dota-ai` 通过同源路径 `/api/roll-ai` 提供服务。默认模型为 `deepseek-flash`，实际配置由服务器控制。
+- 持有网址的人可使用 AI，费用计入站点维护者的 DeepSeek 账号。每 IP 每分钟最多 10 次，Nginx 另设全站限流。请求最多 64 KB、24 条消息，单次回复上限 3000 tokens。
 
 ## 上传录像（网页）
 
@@ -339,34 +249,7 @@ python deploy_ai.py
 4. 分片上传（4MB/片，失败自动重试 3 次），可随时取消
 5. 渲染完成后显示比赛卡片，可直接跳到本场明细
 
-口令提示文字在 `cloudbase.json` 的 `upload_hint` 配置；默认只写「口令见群公告」，
-不要直接把口令写进公开页面，否则口令就失去作用了。
-
-构建上传服务前必须明确设置 `UPLOAD_CODE` 或填写本地 `upload_code.txt`，不再回退到默认口令。构建前也会核对完整原始数据，避免打包两场验证数据或其他电脑的旧目录。
-
-限制与行为：
-
-- 只接受练习赛（`lobby_type=1`、10 人、时长 > 0）
-- 单文件上限 300MB，口令错误直接拒绝
-- 解析成功后删除云端录像分片，只保留比赛数据（`state/`，含 SteamID）
-- 失败不会写入统计，也不会发布
-
-SteamID 说明：云端 state 和镜像现在都保留 SteamID。早期以脱敏版本入库的
-`9064327315`、`9064411460` 缺少 SteamID；统计按昵称合并，结果不受影响。
-要补齐这两场，重新上传（勾选「重新解析已存在的比赛」）或把对应 `.dem` 放进
-`dem/` 后本地重新解析即可。
-
-服务端代码在 `upload_service/server.js`，镜像由云端构建：
-
-```bash
-python build_cloudrun.py --deploy   # 组装 + 提交云端构建部署
-```
-
-首次启动时服务会把自己的公网域名写进 `cloudbase.json` 的 `upload_endpoint`，
-`make_web.py` 生成页面时注入该地址。
-
-安全说明：`cloudbase.apikey`、上传口令和密钥都在 `cloudrun_build/app/secrets.json`，
-只进入私有镜像，不提交 git。若泄露，请重新生成 CloudBase API Key 后重新部署。
+上传口令由服务端的 `UPLOAD_CODE` 指定。`gcp.json` 里的 `upload_hint` 只存公开提示。仅接受 10 人练习赛，文件上限 300 MB。解析器在私有临时目录运行，成功后校验比赛 ID、玩家、时长和全量比赛记录，再生成网页。失败会保留旧比赛。
 
 ## 手动运行（调试用）
 
@@ -378,8 +261,8 @@ python scan_new.py --no-d  # 只扫描 dem/
 python check_dem.py      # 检查录像完整性
 python reparse_known.py --all-known  # 重解析已有比赛
 python make_name_maps.py # 更新中文装备/技能名
-python deploy_tcb.py     # 发布到腾讯云（会先自动扫描）
-python deploy_ai.py      # 部署/更新 AI 云函数并重新发布
+python deploy_gcp.py     # 同步、生成并发布到 GCE
+
 python roll.py "A" ... "J"
 ```
 
@@ -418,7 +301,7 @@ MMR先验底子   = 1000 + (MMR − 3000) / 15（未登记默认按 2000 → 933
 mantatool\parse.exe "D:\...\replays\905xxxxxxx.dem"
 ```
 
-然后双击 `一键发布到腾讯云.bat`（或先运行 `python stats.py`）。
+然后双击 `一键发布到GCP.bat`（或先运行 `python stats.py`）。
 
 ## 为什么 `.dem` 不进 git
 
@@ -430,23 +313,9 @@ mantatool\parse.exe "D:\...\replays\905xxxxxxx.dem"
 
 ## 隐私与公开内容
 
-即使仓库公开，以下内容也**不会进入 git**：
+公开网页只发布 `docs/` 中列入清单的文件，含昵称、评分、比赛事件和统计。发布前检查 SteamID、常见 API Key 格式和旧端点。录像、比赛原始 JSON、密钥、缓存与本地统计表均不应提交。仓库中的别名、MMR 等配置可能含账号映射，请控制仓库访问权限。
 
-- `dem/`：比赛重放
-- `json/`：解析结果，含 SteamID
-- `player_stats.csv`：含 SteamID
-- `manta/`：上游解析库
-- `aliases.json` / `mmr.json` / `stats.py` 含少量 SteamID（多账号与 MMR 登记用）
-
-公开可读的有三类：
-
-- `docs/index.html`、`docs/data/matches.js`：玩家名、评分、比赛事件和统计，**不含 SteamID**
-- `state/match_*.json`：云端解析服务的完整比赛数据，**含 SteamID**（按当前配置不脱敏）
-- CloudBase 环境 ID 与公开接口地址
-
-发布脚本会在上传前检查 `matches.js`，发现 SteamID 会终止发布；`state/` 不在该检查范围内。
-
-AI 对话时，当前 10 人的玩家名、评分和统计会发送给 DeepSeek；不会发送 SteamID。DeepSeek Key 只保存在 CloudBase 云函数环境变量中，不进入页面和 git。
+AI 对话会把用户输入和所选玩家的昵称、评分、统计发给 DeepSeek。密钥通过服务器环境文件注入。请勿将上传口令或 API Key 填进网页配置。
 
 ## 已知限制
 

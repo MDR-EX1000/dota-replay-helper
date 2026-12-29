@@ -2,7 +2,8 @@
 """本地联调：把 .dem 按 4MB 分片传给服务，并轮询解析结果。
 
 用法:
-    python test_client.py <dem 文件> [endpoint] [口令]
+    python test_client.py <dem 文件> [endpoint] [--force]
+    从环境变量 UPLOAD_CODE 读取口令。
 """
 
 import json
@@ -26,14 +27,15 @@ def get(url, timeout=60):
 
 
 def main():
-    path = sys.argv[1]
-    endpoint = (sys.argv[2] if len(sys.argv) > 2 else "http://127.0.0.1:8099").rstrip("/")
-    code = sys.argv[3] if len(sys.argv) > 3 else "zgnb"
+    args = [arg for arg in sys.argv[1:] if arg != "--force"]
+    path = args[0]
+    endpoint = (args[1] if len(args) > 1 else "http://127.0.0.1:8099").rstrip("/")
+    code = os.environ["UPLOAD_CODE"]
     name = os.path.basename(path)
     size = os.path.getsize(path)
     total = (size + CHUNK - 1) // CHUNK
     upload_id = os.urandom(16).hex()
-    force = len(sys.argv) > 4 and sys.argv[4] == "force"
+    force = "--force" in sys.argv[1:]
 
     print(f"上传 {name} ({size/1024/1024:.0f}MB, {total} 片) -> {endpoint}"
           + (" [force]" if force else ""))

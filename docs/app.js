@@ -75,7 +75,7 @@ function showTab(name) {
     }
   });
   document.querySelectorAll(".pane").forEach(p => p.classList.toggle("active", p.id === "pane-" + name));
-  if (name === "match" && !matchState.initialized) initMatchTab();
+  if (name === "match" && MATCHES.length && !matchState.initialized) initMatchTab();
   if (name === "upload") warmUpUpload();
 }
 
@@ -1761,7 +1761,7 @@ async function checkService(force) {
   }
   if (!force && Date.now() - upWarmAt < 60000) return true;
   el.className = "up-service";
-  el.textContent = "正在连接上传服务…（首次访问可能需要唤醒 20–30 秒）";
+  el.textContent = "正在连接上传服务…";
   try {
     const res = await fetch(UPLOAD_ENDPOINT + "/health", { cache: "no-store" });
     const d = await res.json();
@@ -1773,7 +1773,7 @@ async function checkService(force) {
     return true;
   } catch (_) {
     el.className = "up-service err";
-    el.textContent = "上传服务暂时不可用：可能正在唤醒，或云托管资源已隔离/额度不足；请稍后重试，持续失败请联系群主";
+    el.textContent = "上传服务暂时不可用，请稍后重试。持续失败请联系群主。";
     return false;
   }
 }
@@ -2058,8 +2058,45 @@ renderBioWall();
 renderPlayers();
 
 const profileUI = window.ReplayProfiles.mount({root: $("profileRoot"), players: PLAYERS, matches: MATCHES, biographies: typeof BIOGRAPHIES !== "undefined" ? BIOGRAPHIES : [], bioBgMap: typeof BIO_BG_MAP !== "undefined" ? BIO_BG_MAP : {}, avatarHtml: playerAvatar});
+// Only player profiles and match details need the full replay history.
+let historyLoading = false;
+function loadMatchHistory() {
+  const status = $("matchLoading");
+  if (historyLoading) return;
+  historyLoading = true;
+  const retry = status.querySelector("button");
+  const label = status.querySelector("span");
+  label.textContent = "正在加载比赛明细…";
+  retry.hidden = true;
+  const script = document.createElement("script");
+  script.src = MATCH_DATA_URL;
+  script.onerror = () => {
+    historyLoading = false;
+    script.remove();
+    label.textContent = "比赛明细加载失败。";
+    retry.hidden = false;
+    retry.onclick = loadMatchHistory;
+  };
+  script.onload = () => {
+    const rows = window.MATCH_DATA && window.MATCH_DATA.matches;
+    if (!Array.isArray(rows) || !rows.length) return script.onerror();
+    // The mounted profile component holds this same array reference.
+    for (const row of rows) MATCHES.push(row);
+    historyLoading = false;
+    routeLocation();
+  };
+  document.head.appendChild(script);
+}
 function routeLocation() {
   const q = new URLSearchParams(location.hash.slice(1));
+  const details = q.has("player") || q.has("match") || ["profile", "match"].includes(q.get("tab"));
+  const loading = details && !MATCHES.length;
+  $("matchLoading").hidden = !loading;
+  if (loading) {
+    showTab(q.has("player") || q.get("tab") === "profile" ? "profile" : "match");
+    loadMatchHistory();
+    return;
+  }
   if (q.has("player")) {
     showTab("profile");
     profileUI.show(q.get("player"), q);

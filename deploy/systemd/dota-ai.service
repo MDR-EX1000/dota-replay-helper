@@ -1,0 +1,22 @@
+[Unit]
+Description=Dota inhouse AI assistant
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+User=dota-ai
+WorkingDirectory=/opt/dota-inhouse
+EnvironmentFile=/etc/dota-inhouse/ai.env
+ExecStart=/usr/bin/node /opt/dota-inhouse/cloudfunctions/roll-ai/index.js
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+InaccessiblePaths=/var/lib/dota-inhouse
+
+[Install]
+WantedBy=multi-user.target

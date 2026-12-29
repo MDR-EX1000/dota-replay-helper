@@ -1,0 +1,9 @@
+{
+  "provider": "gcp",
+  "site_url": "https://34-94-118-19.sslip.io:8443/",
+  "ssh_target": "gcp-pro",
+  "remote_dir": "/var/www/dota-inhouse",
+  "ai_endpoint": "/api/roll-ai",
+  "upload_endpoint": "/api/upload",
+  "upload_hint": "口令见群公告，或向群主索要。"
+}

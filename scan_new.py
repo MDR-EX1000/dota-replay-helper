@@ -2,7 +2,7 @@
 """
 扫描 Dota 2 重放目录，解析新增的【练习赛】录像。
 
-由 deploy_tcb.py 在每次发布前调用；也可单独运行：
+由 deploy_gcp.py 在每次发布前调用；也可单独运行：
     python scan_new.py                 # 扫描 dem/ 和 Dota 客户端重放目录
     python scan_new.py --no-d          # 只扫描 dem/
     python scan_new.py --since-days 3

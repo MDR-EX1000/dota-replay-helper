@@ -1,0 +1,23 @@
+[Unit]
+Description=Dota inhouse replay upload and parser
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=dota
+Group=dota
+UMask=0077
+WorkingDirectory=/opt/dota-inhouse
+EnvironmentFile=/etc/dota-inhouse/upload.env
+ExecStart=/usr/bin/node /opt/dota-inhouse/upload_service/server.js
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/dota-inhouse /var/www/dota-inhouse
+
+[Install]
+WantedBy=multi-user.target

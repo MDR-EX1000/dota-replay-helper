@@ -283,12 +283,12 @@ test('rateLimited evicts expired and oldest entries above 5000 IPs without reset
   assert.equal(rateLimited(recentIp, t1 + 99), true);
 });
 
-test('scf_bootstrap entrypoint (node index.js) starts HTTP server when run as main module', async (t) => {
+test('GCE systemd entrypoint (node index.js) starts HTTP server when run as main module', async (t) => {
   const { spawn } = require('node:child_process');
   const http = require('node:http');
   const rollAiDir = path.join(__dirname, '..', 'cloudfunctions', 'roll-ai');
-  const bootstrap = fs.readFileSync(path.join(rollAiDir, 'scf_bootstrap'), 'utf8');
-  assert.match(bootstrap, /node\s+index\.js/);
+  const unit = fs.readFileSync(path.join(__dirname, '..', 'deploy', 'systemd', 'dota-ai.service'), 'utf8');
+  assert.ok(unit.includes('ExecStart=/usr/bin/node /opt/dota-inhouse/cloudfunctions/roll-ai/index.js'));
 
   // Find an available ephemeral port
   const freePort = await new Promise((resolve, reject) => {

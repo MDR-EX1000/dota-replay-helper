@@ -342,8 +342,16 @@ def build(matches_dir=None, out_file=None):
     if "steamid" in text or re.search(r"7656119\d{10}", text):
         raise SystemExit("refusing to publish SteamID data")
     os.makedirs(os.path.dirname(os.path.abspath(out_file)), exist_ok=True)
-    with open(out_file, "w", encoding="utf-8") as fp:
-        fp.write("window.MATCH_DATA = " + text + ";\n")
+    # Keep the generation timestamp and browser cache key when only the clock changed.
+    payload = "window.MATCH_DATA = " + text + ";\n"
+    if os.path.isfile(out_file):
+        with open(out_file, encoding="utf-8", errors="replace") as fp:
+            old = fp.read()
+        timestamp = r'"generated_at":\s*"\d{4}-\d{2}-\d{2} \d{2}:\d{2}"'
+        if re.sub(timestamp, "", old, count=1) == re.sub(timestamp, "", payload, count=1):
+            return len(matches)
+    with open(out_file, "w", encoding="utf-8", newline="\n") as fp:
+        fp.write(payload)
     return len(matches)
 
 

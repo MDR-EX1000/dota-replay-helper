@@ -1,25 +1,20 @@
-import copy
-import contextlib
-import io
 import re
 import json
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from types import SimpleNamespace
 
-import build_cloudrun
-import deploy_tcb
+import deploy_gcp
+import gce_publish
+from deploy import gce_sync
 import release_preflight as preflight
 from test_features import match
 
 
 class ReleasePreflight(unittest.TestCase):
     def setUp(self):
-        temp_root = Path(__file__).resolve().parents[1]/"cloudrun_test"/"release-tests"
-        temp_root.mkdir(parents=True, exist_ok=True)
-        self.temp = tempfile.TemporaryDirectory(dir=str(temp_root))
+        self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         (self.root/"json").mkdir()
@@ -95,63 +90,71 @@ class ReleasePreflight(unittest.TestCase):
             self.assertFalse(preflight.configured(value))
 
     def test_report_does_not_include_secret_values_or_run_processes(self):
-        (self.root/"cloudbase.apikey").write_text("private-cloud-key",encoding="utf-8")
         (self.root/"upload_code.txt").write_text("private-upload-code",encoding="utf-8")
         (self.root/"steam.secret.json").write_text(json.dumps({"api_key":"private-steam-key"}),encoding="utf-8")
         with patch("subprocess.run",side_effect=AssertionError("must be offline")):
             report=preflight.collect(self.root)
         text=json.dumps(report)
-        for secret in ("private-cloud-key","private-upload-code","private-steam-key"):
+        for secret in ("private-upload-code","private-steam-key"):
             self.assertNotIn(secret,text)
         self.assertFalse(report["cloud_permissions_verified"])
 
-    def test_build_stops_before_deleting_previous_package_if_data_incomplete(self):
-        folder=self.root/"cloudrun_build";folder.mkdir()
-        marker=folder/"keep.txt";marker.write_text("keep",encoding="utf-8")
-        self.write_public([self.game["match_id"],"1234567891"])
-        with patch.object(build_cloudrun,"ROOT",str(self.root)), patch.object(build_cloudrun,"BUILD",str(folder)):
-            self.assertEqual(build_cloudrun.build(str(self.root)),1)
-        self.assertTrue(marker.is_file())
+    def test_config_hash_matches_upload_service(self):
+        source = (Path(__file__).resolve().parents[1]/"upload_service/server.js").read_text(encoding="utf-8")
+        section = re.search(r"const CONFIG_FILES = \[(.*?)\];", source, re.S).group(1)
+        self.assertIn("roles.json", gce_publish.CONFIG_FILES)
+        self.assertEqual(list(gce_publish.CONFIG_FILES), re.findall(r"'([^']+)'", section))
 
-    def test_build_requires_explicit_upload_code(self):
-        folder=self.root/"cloudrun_build"
-        with patch.object(build_cloudrun,"ROOT",str(self.root)), patch.object(build_cloudrun,"BUILD",str(folder)), \
-             patch.object(build_cloudrun,"load_upload_code",return_value=""):
-            self.assertEqual(build_cloudrun.build(str(self.root)),1)
-        self.assertFalse(folder.exists())
+    def test_concurrent_web_upload_blocks_old_build(self):
+        with self.assertRaisesRegex(ValueError, "GCE changed"):
+            gce_sync.validate_update({}, {"json/match_1234567890.json": "new"}, {})
 
-    def test_all_publish_config_hashes_include_optional_role_overrides(self):
-        self.assertEqual(build_cloudrun.CONFIG_FILES,deploy_tcb.CONFIG_FILES)
-        self.assertIn("roles.json",build_cloudrun.CONFIG_FILES)
-        source=(Path(__file__).resolve().parents[1]/"upload_service/server.js").read_text(encoding="utf-8")
-        section=re.search(r"const CONFIG_FILES = \[(.*?)\];",source,re.S).group(1)
-        self.assertEqual(build_cloudrun.CONFIG_FILES,re.findall(r"'([^']+)'",section))
+    def test_missing_server_match_cannot_be_deleted(self):
+        before = {"json/match_1234567890.json": "hash"}
+        with self.assertRaisesRegex(ValueError, "drop a match"):
+            gce_sync.validate_update(before, before, {})
 
-    def test_build_default_uses_this_project_not_another_computer(self):
-        self.assertEqual(build_cloudrun.DEFAULT_DATA_ROOT,build_cloudrun.ROOT)
+    def test_conflict_preserves_both_edited_versions(self):
+        name = "json/match_1234567890.json"
+        local = self.root / name
+        old = local.read_bytes()
+        deploy_gcp.sync_state(["1234567890"], self.root)
+        new = json.dumps(dict(self.game, duration=500)).encode()
+        response = {"before": {name: gce_sync.digest(new)}, "files": {name: gce_sync.encode(new)}}
+        local.write_bytes(old + b"\n")
+        with self.assertRaises(ValueError):
+            deploy_gcp.merge_remote(response, self.root)
+        self.assertEqual(local.read_bytes(), old + b"\n")
+        local.write_bytes(old)
+        self.assertEqual(deploy_gcp.merge_remote(response, self.root), 1)
+        self.assertEqual(local.read_bytes(), new)
 
-    def test_project_key_login_targets_configured_environment_without_echoing_key(self):
-        secret="private-project-key"
-        (self.root/"cloudbase.apikey").write_text(secret,encoding="utf-8-sig")
-        config=self.root/"cloudbase.json"
-        config.write_text(json.dumps({"env_id":"env-local-test"}),encoding="utf-8")
-        output=io.StringIO()
-        with patch.object(deploy_tcb,"ROOT",str(self.root)), patch.object(deploy_tcb,"CONFIG",str(config)), \
-             patch.object(deploy_tcb,"load_secret",return_value=(None,None,None)), \
-             patch.object(deploy_tcb.subprocess,"run",return_value=SimpleNamespace(returncode=0)) as run, contextlib.redirect_stdout(output):
-            self.assertTrue(deploy_tcb.ensure_login("local-tcb.cmd"))
-        args=run.call_args.args[0]
-        self.assertEqual(args[-2:],["-e","env-local-test"])
-        self.assertIn(secret,args)
-        self.assertNotIn(secret,output.getvalue())
+    def test_download_rejects_paths_outside_match_folder(self):
+        name = "json/../config.json"
+        data = b"{}"
+        response = {"before": {name: gce_sync.digest(data)}, "files": {name: gce_sync.encode(data)}}
+        with self.assertRaises(ValueError):
+            deploy_gcp.merge_remote(response, self.root)
+        self.assertFalse((self.root/"config.json").exists())
 
-    def test_cloudrun_command_always_names_the_target_environment(self):
-        with patch.object(build_cloudrun,"ROOT",str(self.root)), patch.object(build_cloudrun,"ENV_ID","env-local-test"), \
-             patch.object(build_cloudrun,"find_tcb",return_value="local-tcb.cmd"), \
-             patch.object(build_cloudrun,"run_cmd",return_value=SimpleNamespace(returncode=0)) as run, contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(build_cloudrun.deploy(),0)
-        command=run.call_args.args[0]
-        self.assertEqual(command[command.index("-e")+1],"env-local-test")
+    def test_public_release_rolls_back_after_partial_failure(self):
+        stage = self.root / "state"
+        (stage / "docs").mkdir(parents=True)
+        page = self.root / "docs/index.html"
+        page.write_bytes(b"old")
+        (stage / "docs/index.html").write_bytes(b"new")
+        with patch.object(gce_publish, "ROOT", self.root), tempfile.TemporaryDirectory(dir=page.parent) as web:
+            with self.assertRaises(FileNotFoundError):
+                gce_publish.publish_files(stage, Path(web), ["docs/index.html", "docs/missing.js"])
+        self.assertEqual(page.read_bytes(), b"old")
+
+    def test_incremental_deploy_only_deletes_public_files(self):
+        self.assertEqual(gce_sync.WEB.as_posix(), "/var/www/dota-inhouse")
+        with patch.object(gce_sync.subprocess, "run") as run:
+            gce_sync.rsync("src", gce_sync.PRIVATE / "json", "dota:dota", "D700,F600")
+        self.assertFalse(any("--delete" in arg for arg in run.call_args.args[0]))
+        with self.assertRaises(ValueError):
+            gce_sync.rsync("src", gce_sync.PRIVATE, "dota:dota", "D700,F600", "--delete-delay")
 
 
 if __name__ == "__main__":
